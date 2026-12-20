@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 
 import apps
+import claude_code
 import hatch_light
 
 from dotenv import load_dotenv
@@ -211,6 +212,18 @@ TOOLS += [
          "color": {"type": "string", "enum": sorted(hatch_light.COLORS),
                    "description": "Leave out to keep the current color (warm white if it was off)."}},
          "required": ["action"]}},
+    {"type": "function", "name": "ask_claude_code",
+     "description": "Hand a coding job to Claude Code on the user's GitHub repos (fix, add, change, explain code, "
+                    "update a README...). It runs in the background for a few minutes on a NEW branch and pushes "
+                    "only that branch, never main. Repeat the user's request clearly as the task. Tell the user "
+                    "it started and that you'll chime when it's done.",
+     "parameters": {"type": "object", "properties": {
+         "task": {"type": "string", "description": "What Claude should do, in full sentences."},
+         "repo": {"type": "string", "description": "Repo name if the user said one, e.g. 'pi-talk'."}},
+         "required": ["task"]}},
+    {"type": "function", "name": "claude_code_status",
+     "description": "What the latest Claude Code job is doing or what it did (its answer, branch, commits).",
+     "parameters": {"type": "object", "properties": {}}},
 ]
 
 FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web_search,
@@ -220,7 +233,8 @@ FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web
              "watchlist_remove": apps.watchlist_remove,
              "set_alarm": apps.set_alarm, "set_timer": apps.set_timer, "list_alarms": apps.list_alarms,
              "delete_alarm": apps.delete_alarm, "remember": apps.remember, "forget": apps.forget,
-             "reading_light": hatch_light.reading_light}
+             "reading_light": hatch_light.reading_light,
+             "ask_claude_code": claude_code.ask_claude_code, "claude_code_status": claude_code.claude_code_status}
 
 
 def run_tool(name: str, arguments: str) -> str:

@@ -27,7 +27,8 @@ from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_
 TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking the time...",
               "web_search": "Searching the web...", "get_stock_quotes": "Checking stocks...", "get_stock_news": "Reading stock news...",
               "get_todo_list": "Checking your list...",
-              "remember": "Remembering that...", "reading_light": "Talking to your Hatch...", "forget": "Forgetting that..."}
+              "remember": "Remembering that...", "reading_light": "Talking to your Hatch...", "ask_claude_code": "Sending it to Claude...",
+              "claude_code_status": "Checking on Claude...", "forget": "Forgetting that..."}
 
 # After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
 FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "10")) * 1000)
