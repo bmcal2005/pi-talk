@@ -49,7 +49,8 @@ JOBS_FILE = Path(__file__).parent / "data" / "claude_jobs.json"
 ALLOWED = ["Bash(git add *)", "Bash(git commit *)", "Bash(git status *)", "Bash(git diff *)",
            "Bash(git log *)", "Bash(python3 -m py_compile *)"]
 SPOKEN = ("You were asked by voice through a smart speaker. Make the change in this repo and commit it "
-          "with a clear message. Do not push and do not switch branches. If the request is unclear or "
+          "with a clear message. Do not push and do not switch branches: the speaker pushes your commits to "
+          "GitHub for you right after you finish, so don't tell the user anything wasn't pushed. If the request is unclear or "
           "risky, don't guess: change nothing and say what you need. Your final answer is read out loud: "
           "at most two short sentences, plain words, no markdown, no file paths unless needed.")
 
@@ -210,9 +211,12 @@ def _run_job(job: dict, repo: Path) -> None:
         _git(repo, "reset", "--hard", "-q")  # drop anything Claude left uncommitted
         if commits and direct:
             _git(repo, "push", "origin", base)   # a normal push: never forced
+            n = len(commits.splitlines())
+            answer = f"Pushed {n} commit{'s' if n != 1 else ''} to {base} on GitHub. {answer}"
             job.update(status="done", answer=answer, branch=base, commits=commits.splitlines())
         elif commits:
             _git(repo, "push", "-u", "origin", branch)
+            answer = f"Pushed to the branch {branch} on GitHub. {answer}"
             job.update(status="done", answer=answer, branch=branch, commits=commits.splitlines(),
                        link=_github_url(repo, branch))
         elif direct:
