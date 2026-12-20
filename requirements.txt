@@ -1,2 +1,15 @@
 openai[realtime]>=2.0
 python-dotenv>=1.0
+
+# Needed by the wake word (openWakeWord). openWakeWord itself is installed
+# separately with --no-deps, because its tflite-runtime dependency has no
+# build for Python 3.13 on the Pi. We use its ONNX models instead.
+numpy
+onnxruntime>=1.16
+scipy
+scikit-learn
+tqdm
+requests
+
+# Home screen
+kivy[base]>=2.3

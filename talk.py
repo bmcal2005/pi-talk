@@ -33,6 +33,8 @@ CHUNK_MS = 100
 CHUNK_BYTES = RATE * 2 * CHUNK_MS // 1000
 SILENCE_MS = 1200     # stop recording after this much quiet
 MAX_RECORD_MS = 15000
+MIN_VOICE_MS = 300     # need this much loud audio before it counts as talking
+WAIT_FOR_VOICE_MS = 6000  # give up if you don't start talking within this time
 
 INSTRUCTIONS = """You are Nova, a friendly voice assistant living in a small round
 desk speaker called Nova Pod. Your answers are spoken out loud, so keep them short:
@@ -48,29 +50,40 @@ def loudness(chunk: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
-def record_until_silence() -> bytes:
-    """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard."""
+def record_until_silence(skip_ms: int = 0) -> bytes:
+    """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard.
+
+    skip_ms ignores the start of the recording, so the wake-up beep isn't mistaken for your voice.
+    """
     rec = subprocess.Popen(
         ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
         stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,  # hides the harmless "Interrupted system call" when we stop it
     )
-    chunks, heard_voice, quiet_ms = [], False, 0
+    chunks, voiced_ms, quiet_ms, elapsed_ms = [], 0, 0, 0
     try:
-        while len(chunks) * CHUNK_MS < MAX_RECORD_MS:
+        while elapsed_ms < MAX_RECORD_MS:
             chunk = rec.stdout.read(CHUNK_BYTES)
             if not chunk:
                 break
+            elapsed_ms += CHUNK_MS
+            if elapsed_ms <= skip_ms:
+                continue
             chunks.append(chunk)
+            heard_voice = voiced_ms >= MIN_VOICE_MS
             if loudness(chunk) > SILENCE_RMS:
-                heard_voice, quiet_ms = True, 0
+                voiced_ms += CHUNK_MS
+                quiet_ms = 0
             elif heard_voice:
                 quiet_ms += CHUNK_MS
                 if quiet_ms >= SILENCE_MS:
                     break
+            elif elapsed_ms >= skip_ms + WAIT_FOR_VOICE_MS:
+                break  # nobody started talking
     finally:
         rec.terminate()
         rec.wait()
-    return b"".join(chunks) if heard_voice else b""
+    return b"".join(chunks) if voiced_ms >= MIN_VOICE_MS else b""
 
 
 def start_player() -> subprocess.Popen:
@@ -80,8 +93,11 @@ def start_player() -> subprocess.Popen:
     )
 
 
-async def ask_nova(conn, audio: bytes) -> None:
-    """Send one recording, then play Nova's spoken reply as it streams in."""
+async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None) -> None:
+    """Send one recording, then play Nova's spoken reply as it streams in.
+
+    on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply.
+    """
     step = CHUNK_BYTES * 10  # send about 1 second of audio per message
     for i in range(0, len(audio), step):
         await conn.input_audio_buffer.append(audio=base64.b64encode(audio[i:i + step]).decode())
@@ -96,9 +112,13 @@ async def ask_nova(conn, audio: bytes) -> None:
             if event.type == "response.output_audio.delta":
                 if player is None:
                     player = start_player()
+                    if on_speaking:
+                        on_speaking()
                 await asyncio.to_thread(player.stdin.write, base64.b64decode(event.delta))
             elif event.type == "response.output_audio_transcript.delta":
                 print(event.delta, end="", flush=True)
+                if on_text:
+                    on_text(event.delta)
             elif event.type == "error":
                 print(f"\n[OpenAI error] {event.error.message}")
                 break
@@ -111,23 +131,42 @@ async def ask_nova(conn, audio: bytes) -> None:
             await asyncio.to_thread(player.wait)  # let the last words finish playing
 
 
-async def main() -> None:
+def check_key() -> None:
     if not os.getenv("OPENAI_API_KEY"):
         sys.exit("No OPENAI_API_KEY found. Copy .env.example to .env and paste your key in it.")
 
+
+async def setup_session(conn) -> None:
+    """Tell OpenAI who Nova is and what audio format we use."""
+    await conn.session.update(session={
+        "type": "realtime",
+        "instructions": INSTRUCTIONS,
+        "output_modalities": ["audio"],
+        "audio": {
+            # turn_detection None = we decide when you're done talking, not the server
+            "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None},
+            "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": VOICE},
+        },
+    })
+
+
+def explain_error(err: Exception) -> None:
+    """Turn common setup problems into a plain message, or re-raise."""
+    text = str(err)
+    if "insufficient_quota" in text or "credit_balance" in text:
+        sys.exit("Your OpenAI account has no API credit. Add some at platform.openai.com -> Settings -> Billing, "
+                 "wait a few minutes, then try again.")
+    if "invalid_api_key" in text or "401" in text:
+        sys.exit("OpenAI rejected the API key. Check OPENAI_API_KEY in .env: it should start with sk-.")
+    raise err
+
+
+async def main() -> None:
+    check_key()
     client = AsyncOpenAI()
     print(f"Connecting to OpenAI ({MODEL})...")
     async with client.realtime.connect(model=MODEL) as conn:
-        await conn.session.update(session={
-            "type": "realtime",
-            "instructions": INSTRUCTIONS,
-            "output_modalities": ["audio"],
-            "audio": {
-                # turn_detection None = we decide when you're done talking, not the server
-                "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None},
-                "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": VOICE},
-            },
-        })
+        await setup_session(conn)
         print("Connected. Nova remembers the conversation until you quit.")
 
         while True:
@@ -146,3 +185,5 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         print("\nBye!")
+    except Exception as err:
+        explain_error(err)
