@@ -9,6 +9,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import apps
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -142,7 +144,7 @@ TOOLS = [
         "type": "function",
         "name": "web_search",
         "description": "Search the internet for anything current or that you aren't sure about: news, sports scores, "
-                       "stock prices, store hours, events, recent facts, places nearby.",
+                       "stock news, store hours, events, recent facts, places nearby.",
         "parameters": {
             "type": "object",
             "properties": {"query": {"type": "string", "description": "What to search for, in plain words."}},
@@ -151,7 +153,35 @@ TOOLS = [
     },
 ]
 
-FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web_search}
+def _item_tool(name, description, arg="item", arg_description="The to-do item, in a few words."):
+    return {"type": "function", "name": name, "description": description,
+            "parameters": {"type": "object", "properties": {arg: {"type": "string", "description": arg_description}},
+                           "required": [arg]}}
+
+
+TICKER = "Stock ticker symbol, e.g. NVDA. Convert company names to tickers yourself."
+TOOLS += [
+    {"type": "function", "name": "get_todo_list", "description": "Read the user's to-do list.",
+     "parameters": {"type": "object", "properties": {}}},
+    _item_tool("todo_add", "Add an item to the user's to-do list."),
+    _item_tool("todo_complete", "Mark a to-do item as done (checked off)."),
+    _item_tool("todo_remove", "Delete an item from the to-do list completely."),
+    {"type": "function", "name": "todo_clear_done", "description": "Remove all checked-off items from the to-do list.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"type": "function", "name": "get_stock_quotes",
+     "description": "Live stock prices and today's % change. Leave symbols empty for the user's whole watchlist "
+                    "('how are my stocks doing'). Also returns the stocks the user asks about most.",
+     "parameters": {"type": "object", "properties": {
+         "symbols": {"type": "array", "items": {"type": "string"}, "description": TICKER}}}},
+    _item_tool("watchlist_add", "Add a stock to the user's watchlist.", "symbol", TICKER),
+    _item_tool("watchlist_remove", "Remove a stock from the user's watchlist.", "symbol", TICKER),
+]
+
+FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web_search,
+             "get_todo_list": apps.get_todo_list, "todo_add": apps.todo_add, "todo_complete": apps.todo_complete,
+             "todo_remove": apps.todo_remove, "todo_clear_done": apps.todo_clear_done,
+             "get_stock_quotes": apps.get_stock_quotes, "watchlist_add": apps.watchlist_add,
+             "watchlist_remove": apps.watchlist_remove}
 
 
 def run_tool(name: str, arguments: str) -> str:

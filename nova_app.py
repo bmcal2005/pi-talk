@@ -18,6 +18,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+import apps
 from tools import CITY, fetch_weather
 
 load_dotenv()
@@ -212,13 +213,49 @@ class Home(FloatLayout):
             text = f"{w['city']}\n\n{w['temp']}° F\n{w['words']}\n\nHigh {w['high']}°  Low {w['low']}°"
         elif name == "Weather":
             text = "Weather\n\nLoading..."
+        elif name == "To-do":
+            text = self.todo_text()
+        elif name == "Stocks":
+            text = "Stocks\n\nLoading..."
         else:
             text = f"{name}\n\nComing soon"
         view = ModalView(size_hint=(0.62, 0.62), background_color=(0, 0, 0, 0.55))
-        body = TapLabel(text=text, font_size=self.height * 0.04, halign="center", color=(1, 1, 1, 1))
+        body = TapLabel(text=text, font_size=self.height * 0.035, halign="center", color=(1, 1, 1, 1))
         body.bind(on_release=lambda *_: view.dismiss())
         view.add_widget(body)
         view.open()
+        if name == "Stocks":
+            threading.Thread(target=self.load_stocks, args=(body,), daemon=True).start()
+
+    @staticmethod
+    def todo_text():
+        items = apps.todo_items()
+        open_items = [i["text"] for i in items if not i["done"]]
+        if not open_items:
+            return 'To-do\n\nNothing on your list!\n\nSay "add ... to my list"'
+        lines = [f"[  ] {t}" for t in open_items[:8]]
+        if len(open_items) > 8:
+            lines.append(f"+ {len(open_items) - 8} more")
+        return "To-do\n\n" + "\n".join(lines)
+
+    def load_stocks(self, label):
+        result = apps.get_stock_quotes()
+        if "error" in result:
+            text = 'Stocks\n\nYour watchlist is empty.\n\nSay "add NVDA to my watchlist"'
+        else:
+            lines = []
+            for q in result["quotes"][:8]:
+                if "error" in q:
+                    lines.append(f"{q['symbol']}   --")
+                else:
+                    sign = "+" if q["change_percent"] >= 0 else ""
+                    lines.append(f"{q['symbol']}   ${q['price']:,.2f}   {sign}{q['change_percent']:.1f}%")
+            text = "Stocks\n\n" + "\n".join(lines)
+        self.set_label(label, text)
+
+    @mainthread
+    def set_label(self, label, text):
+        label.text = text
 
 
 class NovaApp(App):
