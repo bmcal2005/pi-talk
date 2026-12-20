@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Nova Pod talk test.
+
+Press Enter, say something, and Nova answers out loud through the speakers.
+Nova remembers what you said earlier for as long as this program runs.
+
+Run it:   python talk.py
+Quit:     Ctrl+C
+"""
+
+import array
+import asyncio
+import base64
+import math
+import os
+import subprocess
+import sys
+
+from dotenv import load_dotenv
+from openai import AsyncOpenAI
+
+load_dotenv()
+
+# Settings. Change them in .env, not here.
+MODEL = os.getenv("NOVA_MODEL", "gpt-realtime-2.1-mini")
+VOICE = os.getenv("NOVA_VOICE", "marin")
+MIC = os.getenv("NOVA_MIC", "plughw:3,0")          # from `arecord -l`: card 3, device 0
+SPEAKER = os.getenv("NOVA_SPEAKER", "default")      # default = whatever the Pi's audio output is set to
+SILENCE_RMS = int(os.getenv("NOVA_SILENCE_RMS", "500"))  # raise it if Nova never stops listening
+
+RATE = 24000          # the realtime API wants 24 kHz, 16-bit, mono audio
+CHUNK_MS = 100
+CHUNK_BYTES = RATE * 2 * CHUNK_MS // 1000
+SILENCE_MS = 1200     # stop recording after this much quiet
+MAX_RECORD_MS = 15000
+
+INSTRUCTIONS = """You are Nova, a friendly voice assistant living in a small round
+desk speaker called Nova Pod. Your answers are spoken out loud, so keep them short:
+one to three sentences unless the user asks for more. Talk naturally, like a person.
+Don't use lists, markdown, or emoji. If you don't know something, say so."""
+
+
+def loudness(chunk: bytes) -> float:
+    """Root-mean-square loudness of a chunk of 16-bit audio."""
+    samples = array.array("h", chunk)
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+
+def record_until_silence() -> bytes:
+    """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard."""
+    rec = subprocess.Popen(
+        ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+        stdout=subprocess.PIPE,
+    )
+    chunks, heard_voice, quiet_ms = [], False, 0
+    try:
+        while len(chunks) * CHUNK_MS < MAX_RECORD_MS:
+            chunk = rec.stdout.read(CHUNK_BYTES)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if loudness(chunk) > SILENCE_RMS:
+                heard_voice, quiet_ms = True, 0
+            elif heard_voice:
+                quiet_ms += CHUNK_MS
+                if quiet_ms >= SILENCE_MS:
+                    break
+    finally:
+        rec.terminate()
+        rec.wait()
+    return b"".join(chunks) if heard_voice else b""
+
+
+def start_player() -> subprocess.Popen:
+    return subprocess.Popen(
+        ["aplay", "-q", "-D", SPEAKER, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+        stdin=subprocess.PIPE,
+    )
+
+
+async def ask_nova(conn, audio: bytes) -> None:
+    """Send one recording, then play Nova's spoken reply as it streams in."""
+    step = CHUNK_BYTES * 10  # send about 1 second of audio per message
+    for i in range(0, len(audio), step):
+        await conn.input_audio_buffer.append(audio=base64.b64encode(audio[i:i + step]).decode())
+    await conn.input_audio_buffer.commit()
+    await conn.response.create()
+
+    player = None
+    print("Nova: ", end="", flush=True)
+    try:
+        while True:
+            event = await conn.recv()
+            if event.type == "response.output_audio.delta":
+                if player is None:
+                    player = start_player()
+                await asyncio.to_thread(player.stdin.write, base64.b64decode(event.delta))
+            elif event.type == "response.output_audio_transcript.delta":
+                print(event.delta, end="", flush=True)
+            elif event.type == "error":
+                print(f"\n[OpenAI error] {event.error.message}")
+                break
+            elif event.type == "response.done":
+                break
+    finally:
+        print()
+        if player is not None:
+            player.stdin.close()
+            await asyncio.to_thread(player.wait)  # let the last words finish playing
+
+
+async def main() -> None:
+    if not os.getenv("OPENAI_API_KEY"):
+        sys.exit("No OPENAI_API_KEY found. Copy .env.example to .env and paste your key in it.")
+
+    client = AsyncOpenAI()
+    print(f"Connecting to OpenAI ({MODEL})...")
+    async with client.realtime.connect(model=MODEL) as conn:
+        await conn.session.update(session={
+            "type": "realtime",
+            "instructions": INSTRUCTIONS,
+            "output_modalities": ["audio"],
+            "audio": {
+                # turn_detection None = we decide when you're done talking, not the server
+                "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None},
+                "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": VOICE},
+            },
+        })
+        print("Connected. Nova remembers the conversation until you quit.")
+
+        while True:
+            await asyncio.to_thread(input, "\nPress Enter, then talk (Ctrl+C to quit)... ")
+            print("Listening...")
+            audio = await asyncio.to_thread(record_until_silence)
+            if not audio:
+                print("Didn't hear anything. Try speaking louder, or lower NOVA_SILENCE_RMS in .env.")
+                continue
+            print("Thinking...")
+            await ask_nova(conn, audio)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\nBye!")
