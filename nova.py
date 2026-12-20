@@ -32,7 +32,7 @@ TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking th
               "claude_code_status": "Checking on Claude...", "play_music": "Finding that song...", "forget": "Forgetting that..."}
 
 # After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
-FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "10")) * 1000)
+FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "0")) * 1000)   # off: say the wake word every time
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
 # or the path to your own trained model file, e.g. models/habibi.onnx

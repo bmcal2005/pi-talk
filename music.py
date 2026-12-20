@@ -30,6 +30,10 @@ load_dotenv()
 VOLUME = int(os.getenv("NOVA_MUSIC_VOLUME", "35"))   # 0-100, mpv's volume
 DUCK_VOLUME = 8                                      # while Nova listens or talks
 SOCKET = "/tmp/nova-mpv.sock"
+# Where mpv plays: by default the same ALSA "default" output Nova's voice uses (the HDMI speakers).
+# Set NOVA_MUSIC_AO=auto to let mpv choose.
+_ao = os.getenv("NOVA_MUSIC_AO", "alsa")
+AUDIO_OUT = [] if _ao == "auto" else ["--ao=alsa", "--audio-device=alsa/default"] if _ao == "alsa" else [f"--ao={_ao}"]
 # deno installs into ~/.deno/bin, which the autostart PATH may not include
 os.environ["PATH"] = f"{Path.home() / '.deno' / 'bin'}:{os.environ.get('PATH', '')}"
 
@@ -95,7 +99,7 @@ def _current_volume() -> int:
     return DUCK_VOLUME if _state["ducked"] else _state["volume"]
 
 
-def _player(generation: int) -> None:
+def _player(generation: int, first_url: str | None = None) -> None:
     """Play the queue one song at a time until it ends, or a newer play() replaces us."""
     while True:
         with _lock:
@@ -105,22 +109,24 @@ def _player(generation: int) -> None:
                 return
             song = _state["queue"][_state["index"]]
         try:
-            url = _stream_url(song["id"])
+            url, first_url = first_url or _stream_url(song["id"]), None
         except Exception as err:
-            print(f"Music: couldn't get {song['title']}: {err}")
+            print(f"Music: couldn't get {song['title']}: {err}", flush=True)
             with _lock:
                 _state["index"] += 1
             continue
         proc = subprocess.Popen(
-            ["mpv", "--no-video", "--really-quiet", f"--input-ipc-server={SOCKET}",
-             f"--volume={_current_volume()}", url],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ["mpv", "--no-video", "--no-terminal", "--msg-level=all=error", f"--input-ipc-server={SOCKET}",
+             f"--volume={_current_volume()}", *AUDIO_OUT, url],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         with _lock:
             if generation != _state["generation"]:
                 proc.terminate()
                 return
             _state["proc"], _state["paused"] = proc, False
-        proc.wait()
+        _, err = proc.communicate()
+        if proc.returncode not in (0, -15) and err:
+            print(f"Music: mpv problem: {err.strip()[-300:]}", flush=True)
         with _lock:
             if generation != _state["generation"]:
                 return
@@ -144,11 +150,16 @@ def play_music(query: str) -> dict:
         return {"error": 'Music isn\'t set up. Run: pip install ytmusicapi "yt-dlp[default]"'}
     if not queue:
         return {"error": f"I couldn't find '{query}' on YouTube Music."}
+    try:
+        first_url = _stream_url(queue[0]["id"])
+    except Exception as err:
+        print(f"Music: couldn't get {queue[0]['title']}: {err}", flush=True)
+        return {"error": f"Found {queue[0]['title']} but couldn't load the audio ({str(err)[:150]})"}
     with _lock:
         _stop_locked()
         _state.update(queue=queue, index=0, paused=False)
         generation = _state["generation"]
-    threading.Thread(target=_player, args=(generation,), daemon=True).start()
+    threading.Thread(target=_player, args=(generation, first_url), daemon=True).start()
     first = queue[0]
     return {"playing": first["title"], "artist": first["artist"], "songs_after": len(queue) - 1}
 
@@ -189,6 +200,15 @@ def music_control(action: str) -> dict:
                 _mpv(["set_property", "volume", _state["volume"]])
             return {"ok": True, "music_volume": _state["volume"]}
     return {"error": f"Unknown action {action}"}
+
+
+def status() -> dict | None:
+    """For the screen: the song playing now, or None."""
+    with _lock:
+        if not _state["queue"] or _state["index"] >= len(_state["queue"]):
+            return None
+        song = _state["queue"][_state["index"]]
+        return {"title": song["title"], "artist": song["artist"], "paused": _state["paused"]}
 
 
 def duck(on: bool) -> None:

@@ -19,6 +19,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 import apps
+import music
 from tools import CITY, fetch_weather
 
 load_dotenv()
@@ -127,6 +128,20 @@ class Home(FloatLayout):
             self.apps[name] = circle
             self.add_widget(circle)
 
+        # music bar: shows while a song plays, with previous / pause / next / stop
+        self.song = screens.RoundButton(fill=(0, 0, 0, 0.85), pill=True, size_hint=(None, None),
+                                        color=(1, 1, 1, 1), halign="center", valign="middle",
+                                        shorten=True, shorten_from="right")
+        self.song.bind(size=lambda w, s: setattr(w, "text_size", (s[0] * 0.88, s[1])))
+        self.music_buttons = {}
+        for action, label in (("previous", "<<"), ("pause", "||"), ("next", ">>"), ("stop", "[]")):
+            b = screens.RoundButton(text=label, fill=(0, 0, 0, 0.85), size_hint=(None, None),
+                                    font_name="Pixel", color=(1, 1, 1, 1))
+            b.bind(on_release=lambda w, a=action: self.music_tap(a))
+            self.music_buttons[action] = b
+        self.music_widgets = [self.song, *self.music_buttons.values()]
+        self.music_shown = False
+
         self.bind(pos=self.layout, size=self.layout)
         Clock.schedule_interval(self.tick, 1)
         Clock.schedule_interval(self.animate_ring, 1 / 30)
@@ -162,10 +177,37 @@ class Home(FloatLayout):
         place(self.apps["Stocks"], -0.33, -0.60, circle, circle)
         place(self.apps["Alarm"], 0.33, -0.60, circle, circle)
         self.ring_center = (cx, cy, r - 8)
+        self.song.font_size = r * 0.055
+        place(self.song, 0, 0.72, 1.0, 0.13)
+        for i, b in enumerate(self.music_buttons.values()):
+            b.font_size = r * 0.05
+            place(b, -0.3 + 0.2 * i, 0.535, 0.16, 0.16)
 
     # ---- clock and weather ----
     def tick(self, _dt):
         self.clock.text = time.strftime("%I:%M %p").lstrip("0")
+        self.show_music()
+
+    # ---- music bar ----
+    def show_music(self):
+        now = music.status()
+        if bool(now) != self.music_shown:
+            self.music_shown = bool(now)
+            for w in self.music_widgets:
+                if now and not w.parent:
+                    self.add_widget(w, index=len(self.children))  # under any open app page
+                elif not now and w.parent:
+                    self.remove_widget(w)
+        if now:
+            self.song.text = f"{now['title']} - {now['artist']}" if now["artist"] else now["title"]
+            self.music_buttons["pause"].text = ">" if now["paused"] else "||"
+
+    def music_tap(self, action):
+        now = music.status()
+        if action == "pause" and now and now["paused"]:
+            action = "resume"
+        threading.Thread(target=music.music_control, args=(action,), daemon=True).start()
+        Clock.schedule_once(lambda dt: self.show_music(), 0.3)
 
     def refresh_weather(self):
         def work():
