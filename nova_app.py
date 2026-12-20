@@ -19,6 +19,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 import apps
+import claude_code
 import music
 from tools import CITY, fetch_weather
 
@@ -142,6 +143,13 @@ class Home(FloatLayout):
         self.music_widgets = [self.song, *self.music_buttons.values()]
         self.music_shown = False
 
+        # pop-up notification (e.g. "Pushed 10 commits"): tap it to close
+        self.toast = screens.RoundButton(fill=(0.07, 0.35, 0.18, 1), pill=True, size_hint=(None, None),
+                                         color=(1, 1, 1, 1), halign="center", valign="middle", markup=True)
+        self.toast.bind(size=lambda w, s: setattr(w, "text_size", (s[0] * 0.86, s[1] * 0.9)),
+                        on_release=lambda *_: self.hide_toast())
+        self.toast_event = None
+
         self.bind(pos=self.layout, size=self.layout)
         Clock.schedule_interval(self.tick, 1)
         Clock.schedule_interval(self.animate_ring, 1 / 30)
@@ -177,6 +185,8 @@ class Home(FloatLayout):
         place(self.apps["Stocks"], -0.33, -0.60, circle, circle)
         place(self.apps["Alarm"], 0.33, -0.60, circle, circle)
         self.ring_center = (cx, cy, r - 8)
+        self.toast.font_size = r * 0.05
+        place(self.toast, 0, 0.62, 1.4, 0.34)
         self.song.font_size = r * 0.055
         place(self.song, 0, 0.72, 1.0, 0.13)
         for i, b in enumerate(self.music_buttons.values()):
@@ -187,6 +197,23 @@ class Home(FloatLayout):
     def tick(self, _dt):
         self.clock.text = time.strftime("%I:%M %p").lstrip("0")
         self.show_music()
+        while claude_code.notifications:
+            self.show_toast(**claude_code.notifications.pop(0))
+
+    # ---- pop-up notification ----
+    def show_toast(self, title, body="", seconds=60):
+        esc = lambda t: t.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
+        self.toast.text = f"[b]{esc(title)}[/b]\n{esc(body)}" if body else f"[b]{esc(title)}[/b]"
+        if self.toast.parent:
+            self.remove_widget(self.toast)
+        self.add_widget(self.toast)   # on top of everything, even an open app page
+        if self.toast_event:
+            self.toast_event.cancel()
+        self.toast_event = Clock.schedule_once(lambda dt: self.hide_toast(), seconds)
+
+    def hide_toast(self):
+        if self.toast.parent:
+            self.remove_widget(self.toast)
 
     # ---- music bar ----
     def show_music(self):

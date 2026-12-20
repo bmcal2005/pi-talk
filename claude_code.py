@@ -59,6 +59,7 @@ _running = threading.Event()
 # the answer without needing the wake word.
 pending = {"task": None, "repo": None, "at": 0.0}
 CONFIRM_SECONDS = 60
+notifications = []   # finished-job messages for the home screen to pop up
 
 
 def _git(repo: Path, *args, check=True) -> str:
@@ -215,6 +216,16 @@ def _run_job(job: dict, repo: Path) -> None:
             _git(repo, "checkout", "-q", base, check=False)
         job["finished"] = time.time()
         _save_job(job)
+        n = len(job.get("commits") or [])
+        if job["status"] == "failed":
+            title, body = f"Claude job failed: {job['repo']}", job.get("answer", "")
+        elif n:
+            where = "main" if job.get("branch") == base else job.get("branch")
+            title = f"Pushed {n} commit{'s' if n != 1 else ''} to {job['repo']}"
+            body = f"on {where}. {job.get('answer', '')}"
+        else:
+            title, body = f"Claude finished: {job['repo']}", job.get("answer", "")
+        notifications.append({"title": title, "body": body.strip()[:160]})
         _running.clear()
         _chime()
 
