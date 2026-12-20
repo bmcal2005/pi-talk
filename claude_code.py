@@ -290,7 +290,7 @@ def claude_code_status() -> dict:
                             for j in jobs[-6:-1]]
     if job["status"] == "working":
         info["minutes_so_far"] = round((time.time() - job["started"]) / 60, 1)
-    if job.get("branch"):
+    if job.get("link"):   # only side branches need merging
         info["how_to_merge"] = "The change is on its own branch on GitHub; open the repo to review and merge it."
     return info
 
