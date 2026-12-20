@@ -33,6 +33,8 @@ CHUNK_MS = 100
 CHUNK_BYTES = RATE * 2 * CHUNK_MS // 1000
 SILENCE_MS = 1200     # stop recording after this much quiet
 MAX_RECORD_MS = 15000
+MIN_VOICE_MS = 300     # need this much loud audio before it counts as talking
+WAIT_FOR_VOICE_MS = 6000  # give up if you don't start talking within this time
 
 INSTRUCTIONS = """You are Nova, a friendly voice assistant living in a small round
 desk speaker called Nova Pod. Your answers are spoken out loud, so keep them short:
@@ -48,30 +50,40 @@ def loudness(chunk: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
-def record_until_silence() -> bytes:
-    """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard."""
+def record_until_silence(skip_ms: int = 0) -> bytes:
+    """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard.
+
+    skip_ms ignores the start of the recording, so the wake-up beep isn't mistaken for your voice.
+    """
     rec = subprocess.Popen(
         ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,  # hides the harmless "Interrupted system call" when we stop it
     )
-    chunks, heard_voice, quiet_ms = [], False, 0
+    chunks, voiced_ms, quiet_ms, elapsed_ms = [], 0, 0, 0
     try:
-        while len(chunks) * CHUNK_MS < MAX_RECORD_MS:
+        while elapsed_ms < MAX_RECORD_MS:
             chunk = rec.stdout.read(CHUNK_BYTES)
             if not chunk:
                 break
+            elapsed_ms += CHUNK_MS
+            if elapsed_ms <= skip_ms:
+                continue
             chunks.append(chunk)
+            heard_voice = voiced_ms >= MIN_VOICE_MS
             if loudness(chunk) > SILENCE_RMS:
-                heard_voice, quiet_ms = True, 0
+                voiced_ms += CHUNK_MS
+                quiet_ms = 0
             elif heard_voice:
                 quiet_ms += CHUNK_MS
                 if quiet_ms >= SILENCE_MS:
                     break
+            elif elapsed_ms >= skip_ms + WAIT_FOR_VOICE_MS:
+                break  # nobody started talking
     finally:
         rec.terminate()
         rec.wait()
-    return b"".join(chunks) if heard_voice else b""
+    return b"".join(chunks) if voiced_ms >= MIN_VOICE_MS else b""
 
 
 def start_player() -> subprocess.Popen:

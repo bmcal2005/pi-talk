@@ -100,7 +100,7 @@ async def run() -> None:
                     await asyncio.to_thread(wait_for_wake_word, model)
                     await asyncio.to_thread(beep)
                     print("Listening...")
-                    audio = await asyncio.to_thread(record_until_silence)
+                    audio = await asyncio.to_thread(record_until_silence, 400)  # skip the beep
                     if not audio:
                         print("Didn't hear a question.")
                         await asyncio.to_thread(beep, 440)
