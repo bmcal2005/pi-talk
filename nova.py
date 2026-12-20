@@ -24,6 +24,9 @@ from openwakeword.model import Model
 from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
 
+TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking the time...",
+              "web_search": "Searching the web..."}
+
 # After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
 FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "10")) * 1000)
 
@@ -132,7 +135,8 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                     while audio:
                         print("Thinking...")
                         state("thinking")
-                        await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text)
+                        await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
+                                       on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
                         if FOLLOW_UP_MS <= 0:
                             break
                         await asyncio.to_thread(beep, 1320, 0.08)  # short high blip = still listening

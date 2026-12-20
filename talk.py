@@ -19,6 +19,8 @@ import sys
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
+from tools import CITY, TOOLS, run_tool
+
 load_dotenv()
 
 # Settings. Change them in .env, not here.
@@ -36,7 +38,7 @@ def set_volume(pcm: bytes, volume: float = None) -> bytes:
     volume = VOLUME if volume is None else volume
     if volume >= 1.0:
         return pcm
-    samples = array.array("h", pcm)
+    samples = array.array("h", pcm[: len(pcm) // 2 * 2])  # whole 16-bit samples only
     for i, x in enumerate(samples):
         samples[i] = int(x * volume)
     return samples.tobytes()
@@ -53,7 +55,11 @@ WAIT_FOR_VOICE_MS = 6000  # give up if you don't start talking within this time
 INSTRUCTIONS = """You are Nova, a friendly voice assistant living in a small round
 desk speaker called Nova Pod. Your answers are spoken out loud, so keep them short:
 one to three sentences unless the user asks for more. Talk naturally, like a person.
-Don't use lists, markdown, or emoji. If you don't know something, say so."""
+Don't use lists, markdown, or emoji.
+
+The user lives in {city}. You have live tools: use get_weather for weather, get_time for the
+date or time, and web_search for anything current (news, scores, prices, hours, events, places).
+Never guess about live information; look it up. If a tool fails, say so briefly."""
 
 
 def loudness(chunk: bytes) -> float:
@@ -108,10 +114,11 @@ def start_player() -> subprocess.Popen:
     )
 
 
-async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None) -> None:
+async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=None) -> None:
     """Send one recording, then play Nova's spoken reply as it streams in.
 
-    on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply.
+    on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply;
+    on_tool(name) when Nova looks something up (weather, time, web search).
     """
     step = CHUNK_BYTES * 10  # send about 1 second of audio per message
     for i in range(0, len(audio), step):
@@ -122,23 +129,39 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None) -> None:
     player = None
     print("Nova: ", end="", flush=True)
     try:
-        while True:
-            event = await conn.recv()
-            if event.type == "response.output_audio.delta":
-                if player is None:
-                    player = start_player()
-                    if on_speaking:
-                        on_speaking()
-                await asyncio.to_thread(player.stdin.write, set_volume(base64.b64decode(event.delta)))
-            elif event.type == "response.output_audio_transcript.delta":
-                print(event.delta, end="", flush=True)
-                if on_text:
-                    on_text(event.delta)
-            elif event.type == "error":
-                print(f"\n[OpenAI error] {event.error.message}")
-                break
-            elif event.type == "response.done":
-                break
+        while True:  # one pass per response; tool calls need a second response with the results
+            calls = []
+            while True:
+                event = await conn.recv()
+                if event.type == "response.output_audio.delta":
+                    if player is None:
+                        player = start_player()
+                        if on_speaking:
+                            on_speaking()
+                    await asyncio.to_thread(player.stdin.write, set_volume(base64.b64decode(event.delta)))
+                elif event.type == "response.output_audio_transcript.delta":
+                    print(event.delta, end="", flush=True)
+                    if on_text:
+                        on_text(event.delta)
+                elif event.type == "response.function_call_arguments.done":
+                    calls.append(event)
+                elif event.type == "error":
+                    print(f"\n[OpenAI error] {event.error.message}")
+                    return
+                elif event.type == "response.done":
+                    break
+            if not calls:
+                return
+            # Nova asked for live info: fetch it, hand it back, and let Nova answer with it.
+            for call in calls:
+                print(f"\n  [looking up {call.name} {call.arguments}]", flush=True)
+                if on_tool:
+                    on_tool(call.name)
+                output = await asyncio.to_thread(run_tool, call.name, call.arguments)
+                await conn.conversation.item.create(
+                    item={"type": "function_call_output", "call_id": call.call_id, "output": output}
+                )
+            await conn.response.create()
     finally:
         print()
         if player is not None:
@@ -155,7 +178,9 @@ async def setup_session(conn) -> None:
     """Tell OpenAI who Nova is and what audio format we use."""
     await conn.session.update(session={
         "type": "realtime",
-        "instructions": INSTRUCTIONS,
+        "instructions": INSTRUCTIONS.format(city=CITY),
+        "tools": TOOLS,
+        "tool_choice": "auto",
         "output_modalities": ["audio"],
         "audio": {
             # turn_detection None = we decide when you're done talking, not the server

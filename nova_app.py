@@ -10,16 +10,15 @@ Quit:     Ctrl+C in the terminal (or Esc on a keyboard)
 """
 
 import asyncio
-import json
 import math
 import os
 import threading
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+from tools import CITY, fetch_weather
 
 load_dotenv()
 os.environ.setdefault("KIVY_NO_ARGS", "1")
@@ -50,7 +49,6 @@ from kivy.uix.modalview import ModalView  # noqa: E402
 HERE = Path(__file__).parent
 ASSETS = HERE / "assets"
 BACKGROUND = ASSETS / "background.jpg"   # circuit-board picture, cropped square
-CITY = os.getenv("NOVA_CITY", "Folsom, California")
 
 LabelBase.register(name="Pixel", fn_regular=str(ASSETS / "PressStart2P-Regular.ttf"))
 
@@ -68,49 +66,6 @@ STATUS_TEXT = {
     "thinking": "Thinking...",
     "speaking": "",
 }
-
-# Open-Meteo weather codes -> short words (https://open-meteo.com/en/docs)
-WEATHER_WORDS = {
-    0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog",
-    51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Icy drizzle", 57: "Icy drizzle",
-    61: "Rain", 63: "Rain", 65: "Heavy rain", 66: "Icy rain", 67: "Icy rain",
-    71: "Snow", 73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers",
-    82: "Heavy showers", 85: "Snow showers", 86: "Snow showers", 95: "Storms", 96: "Storms", 99: "Storms",
-}
-
-
-def get_json(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=10) as resp:
-        return json.load(resp)
-
-
-def fetch_weather(city: str) -> dict:
-    """Current weather and today's high/low from Open-Meteo (free, no key)."""
-    # "Folsom, California" -> look up "Folsom", then prefer the match in California.
-    name, _, region = (part.strip() for part in city.partition(","))
-    q = urllib.parse.urlencode({"name": name, "count": 10})
-    found = get_json(f"https://geocoding-api.open-meteo.com/v1/search?{q}").get("results")
-    if not found:
-        raise ValueError(f"City not found: {city}")
-    region = region.lower()
-    matches = [p for p in found if region and region in
-               (p.get("admin1", "") + " " + p.get("country", "")).lower()]
-    place = (matches or found)[0]
-    q = urllib.parse.urlencode({
-        "latitude": place["latitude"], "longitude": place["longitude"],
-        "current": "temperature_2m,weather_code",
-        "daily": "temperature_2m_max,temperature_2m_min",
-        "temperature_unit": "fahrenheit", "timezone": "auto", "forecast_days": 1,
-    })
-    data = get_json(f"https://api.open-meteo.com/v1/forecast?{q}")
-    return {
-        "city": place["name"],
-        "temp": round(data["current"]["temperature_2m"]),
-        "words": WEATHER_WORDS.get(data["current"]["weather_code"], ""),
-        "high": round(data["daily"]["temperature_2m_max"][0]),
-        "low": round(data["daily"]["temperature_2m_min"][0]),
-    }
-
 
 class AppCircle(ButtonBehavior, Label):
     """One of the four black circles on the home screen."""
@@ -230,8 +185,8 @@ class Home(FloatLayout):
             self.reply = ""
         if state == "idle":
             self.status.text = f'Say "{detail}"'
-        elif state == "error":
-            self.status.text = detail
+        elif state in ("error", "thinking") and detail:
+            self.status.text = detail   # e.g. "Searching the web..."
         elif state != "speaking":
             self.status.text = STATUS_TEXT.get(state, "")
 

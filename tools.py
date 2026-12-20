@@ -1,0 +1,164 @@
+"""Live-information tools Nova can use: weather, date/time, and web search.
+
+The voice model has no internet by itself. When you ask about something live, it calls
+one of these functions, the Pi fetches the real answer, and Nova speaks it.
+"""
+import json
+import os
+import time
+import urllib.parse
+import urllib.request
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+CITY = os.getenv("NOVA_CITY", "Folsom, California")        # Nova's home town
+SEARCH_MODEL = os.getenv("NOVA_SEARCH_MODEL", "gpt-5.4-mini")  # used only for web searches
+
+# Open-Meteo weather codes -> short words (https://open-meteo.com/en/docs)
+WEATHER_WORDS = {
+    0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog",
+    51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Icy drizzle", 57: "Icy drizzle",
+    61: "Rain", 63: "Rain", 65: "Heavy rain", 66: "Icy rain", 67: "Icy rain",
+    71: "Snow", 73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers",
+    82: "Heavy showers", 85: "Snow showers", 86: "Snow showers", 95: "Storms", 96: "Storms", 99: "Storms",
+}
+
+
+def get_json(url: str) -> dict:
+    with urllib.request.urlopen(url, timeout=10) as resp:
+        return json.load(resp)
+
+
+def find_place(city: str) -> dict:
+    """'Folsom, California' -> look up 'Folsom', then prefer the match in California."""
+    name, _, region = (part.strip() for part in city.partition(","))
+    q = urllib.parse.urlencode({"name": name, "count": 10})
+    found = get_json(f"https://geocoding-api.open-meteo.com/v1/search?{q}").get("results")
+    if not found:
+        raise ValueError(f"City not found: {city}")
+    region = region.lower()
+    matches = [p for p in found if region and region in
+               (p.get("admin1", "") + " " + p.get("country", "")).lower()]
+    return (matches or found)[0]
+
+
+def fetch_forecast(city: str, days: int = 1) -> tuple[dict, dict]:
+    place = find_place(city)
+    q = urllib.parse.urlencode({
+        "latitude": place["latitude"], "longitude": place["longitude"],
+        "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m",
+        "daily": "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
+        "temperature_unit": "fahrenheit", "wind_speed_unit": "mph",
+        "timezone": "auto", "forecast_days": days,
+    })
+    return place, get_json(f"https://api.open-meteo.com/v1/forecast?{q}")
+
+
+def fetch_weather(city: str = CITY) -> dict:
+    """Current weather and today's high/low, for the home screen."""
+    place, data = fetch_forecast(city)
+    return {
+        "city": place["name"],
+        "temp": round(data["current"]["temperature_2m"]),
+        "words": WEATHER_WORDS.get(data["current"]["weather_code"], ""),
+        "high": round(data["daily"]["temperature_2m_max"][0]),
+        "low": round(data["daily"]["temperature_2m_min"][0]),
+    }
+
+
+# ---------------- the tools Nova can call ----------------
+
+def get_weather(city: str = "") -> dict:
+    place, data = fetch_forecast(city or CITY, days=3)
+    now, daily = data["current"], data["daily"]
+    return {
+        "place": ", ".join(p for p in (place.get("name"), place.get("admin1"), place.get("country")) if p),
+        "now": {
+            "temp_f": round(now["temperature_2m"]),
+            "feels_like_f": round(now["apparent_temperature"]),
+            "conditions": WEATHER_WORDS.get(now["weather_code"], "unknown"),
+            "wind_mph": round(now["wind_speed_10m"]),
+            "humidity_percent": now["relative_humidity_2m"],
+        },
+        "next_days": [
+            {
+                "date": daily["time"][i],
+                "high_f": round(daily["temperature_2m_max"][i]),
+                "low_f": round(daily["temperature_2m_min"][i]),
+                "conditions": WEATHER_WORDS.get(daily["weather_code"][i], "unknown"),
+                "chance_of_rain_percent": daily["precipitation_probability_max"][i],
+            }
+            for i in range(len(daily["time"]))
+        ],
+    }
+
+
+def get_time() -> dict:
+    return {
+        "local_time": time.strftime("%I:%M %p").lstrip("0"),
+        "date": time.strftime("%A, %B %d, %Y"),
+        "timezone": time.strftime("%Z"),
+        "home_city": CITY,
+    }
+
+
+def web_search(query: str) -> dict:
+    """Search the web through OpenAI's web search tool and return a short summary with sources."""
+    from openai import OpenAI
+    name, _, region = (part.strip() for part in CITY.partition(","))
+    result = OpenAI().responses.create(
+        model=SEARCH_MODEL,
+        tools=[{
+            "type": "web_search",
+            "search_context_size": "low",
+            "user_location": {"type": "approximate", "city": name, "region": region, "country": "US"},
+        }],
+        input=f"{query}\n\nToday is {time.strftime('%A, %B %d, %Y')}. Answer in 2-4 plain sentences "
+              f"with the key facts and numbers, for reading out loud. Mention the source names.",
+    )
+    return {"summary": result.output_text}
+
+
+TOOLS = [
+    {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Live weather right now plus a 3-day forecast. Use for any weather, temperature, rain or "
+                       f"what-to-wear question. Leave city empty for the user's home town ({CITY}).",
+        "parameters": {
+            "type": "object",
+            "properties": {"city": {"type": "string", "description": "City, optionally with state, e.g. 'Austin, Texas'."}},
+        },
+    },
+    {
+        "type": "function",
+        "name": "get_time",
+        "description": "The current local date, time and day of the week.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "type": "function",
+        "name": "web_search",
+        "description": "Search the internet for anything current or that you aren't sure about: news, sports scores, "
+                       "stock prices, store hours, events, recent facts, places nearby.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "What to search for, in plain words."}},
+            "required": ["query"],
+        },
+    },
+]
+
+FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web_search}
+
+
+def run_tool(name: str, arguments: str) -> str:
+    """Run one tool call from the model and return the result as JSON text."""
+    try:
+        args = json.loads(arguments or "{}")
+        result = FUNCTIONS[name](**args)
+    except Exception as err:  # tell the model what went wrong so it can say so out loud
+        result = {"error": f"{type(err).__name__}: {err}"}
+    return json.dumps(result)
