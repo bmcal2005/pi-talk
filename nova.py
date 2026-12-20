@@ -35,7 +35,9 @@ FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "10")) * 1000)
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
 # or the path to your own trained model file, e.g. models/habibi.onnx
-WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL", "hey_jarvis")
+# Default: your trained "Habibi" model if it's there, otherwise hey_jarvis
+_HABIBI = Path(__file__).parent / "models" / "habibi.onnx"
+WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL") or (str(_HABIBI) if _HABIBI.exists() else "hey_jarvis")
 WAKE_THRESHOLD = float(os.getenv("NOVA_WAKE_THRESHOLD", "0.5"))  # 0 to 1; raise it if Nova wakes up by itself
 
 WAKE_RATE = 16000     # openWakeWord listens at 16 kHz
@@ -50,7 +52,7 @@ def load_wake_model() -> tuple[Model, str]:
             raise SystemExit(f"Wake word model not found: {path}")
         openwakeword.utils.download_models(["hey_jarvis"])  # also fetches the shared feature models
         model = Model(wakeword_models=[str(path)], inference_framework="onnx")
-        return model, path.stem
+        return model, path.stem.replace("_", " ").title()   # models/habibi.onnx -> "Habibi"
     openwakeword.utils.download_models([WAKE_MODEL])
     model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
     return model, WAKE_MODEL
