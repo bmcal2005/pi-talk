@@ -323,3 +323,44 @@ def alarms_due() -> list[dict]:
         if changed:
             _save(ALARMS_FILE, a)
     return due
+
+
+# ---------------- Memory: things Nova remembers about you ----------------
+
+MEMORY_FILE = DATA / "memory.json"
+MAX_MEMORIES = 60
+
+
+def memories() -> list[dict]:
+    return _load(MEMORY_FILE, [])
+
+
+def remember(fact: str) -> dict:
+    fact = fact.strip()[:200]
+    with _lock:
+        facts = [m for m in memories() if m["fact"].lower() != fact.lower()]
+        facts.append({"fact": fact, "added": time.strftime("%Y-%m-%d")})
+        facts = facts[-MAX_MEMORIES:]   # keep the newest ones
+        _save(MEMORY_FILE, facts)
+    return {"remembered": fact, "total_memories": len(facts)}
+
+
+def forget(fact: str) -> dict:
+    want = fact.lower().strip()
+    with _lock:
+        facts = memories()
+        if want in ("all", "everything"):
+            kept = []
+        else:
+            kept = [m for m in facts if want not in m["fact"].lower()]
+        _save(MEMORY_FILE, kept)
+    removed = len(facts) - len(kept)
+    return {"forgotten": removed} if removed else {"error": f"No memory matching '{fact}'",
+                                                   "memories": [m["fact"] for m in facts]}
+
+
+def memory_text() -> str:
+    facts = memories()
+    if not facts:
+        return "You don't know anything about the user yet."
+    return "\n".join(f"- {m['fact']} (since {m['added']})" for m in facts)

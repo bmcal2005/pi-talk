@@ -19,6 +19,7 @@ import sys
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
+from apps import memory_text
 from tools import CITY, TOOLS, run_tool
 
 load_dotenv()
@@ -60,7 +61,9 @@ Don't use lists, markdown, or emoji.
 The user lives in {city}. You have live tools: use get_weather for weather, get_time for the
 date or time, web_search for anything current (news, scores, hours, events, places), the todo_* tools
 for their to-do list, get_stock_quotes / get_stock_news / watchlist_* for stocks, and set_alarm / set_timer / list_alarms /
-delete_alarm for alarms and timers. When reading stock prices, round them
+delete_alarm for alarms and timers.
+You have a long-term memory: call remember when the user shares something lasting about themselves,
+and forget when they ask you to. When reading stock prices, round them
 and keep it short.
 Never guess about live information; look it up. If a tool fails, say so briefly."""
 
@@ -181,7 +184,9 @@ async def setup_session(conn) -> None:
     """Tell OpenAI who Nova is and what audio format we use."""
     await conn.session.update(session={
         "type": "realtime",
-        "instructions": INSTRUCTIONS.format(city=CITY),
+        "instructions": INSTRUCTIONS.format(city=CITY)
+        + "\n\nWhat you remember about the user from earlier conversations (use it naturally, "
+          "don't list it back unless asked):\n" + memory_text(),
         "tools": TOOLS,
         "tool_choice": "auto",
         "output_modalities": ["audio"],

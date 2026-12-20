@@ -192,6 +192,12 @@ TOOLS += [
      "parameters": {"type": "object", "properties": {}}},
     _item_tool("delete_alarm", "Cancel alarms or timers.", "which",
                "A time like '7:00', a label, 'timer' for timers, or 'all'."),
+    _item_tool("remember", "Save a lasting fact about the user to long-term memory (name, school, likes, routines, "
+               "people in their life, preferences for how you talk). Use it whenever they share something worth "
+               "remembering, or say 'remember...'. Don't save one-off requests.", "fact",
+               "The fact, short, in third person, e.g. 'Bhav's favorite team is the Warriors'."),
+    _item_tool("forget", "Delete memories that match some words, or 'all' to wipe them.", "fact",
+               "Words from the memory to delete, or 'all'."),
     _item_tool("watchlist_add", "Add a stock to the user's watchlist.", "symbol", TICKER),
     _item_tool("watchlist_remove", "Remove a stock from the user's watchlist.", "symbol", TICKER),
 ]
@@ -202,7 +208,7 @@ FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web
              "get_stock_quotes": apps.get_stock_quotes, "get_stock_news": apps.get_stock_news, "watchlist_add": apps.watchlist_add,
              "watchlist_remove": apps.watchlist_remove,
              "set_alarm": apps.set_alarm, "set_timer": apps.set_timer, "list_alarms": apps.list_alarms,
-             "delete_alarm": apps.delete_alarm}
+             "delete_alarm": apps.delete_alarm, "remember": apps.remember, "forget": apps.forget}
 
 
 def run_tool(name: str, arguments: str) -> str:
