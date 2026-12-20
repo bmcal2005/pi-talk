@@ -148,6 +148,21 @@ def _save_job(job: dict) -> None:
         tmp.replace(JOBS_FILE)
 
 
+def _ensure_identity(repo: Path) -> None:
+    """Commits need a name and email. If git has none, use the GitHub account's private
+    noreply address, so the commits still count on the user's contribution graph."""
+    if _git(repo, "config", "user.email", check=False):
+        return
+    out = subprocess.run(["gh", "api", "user", "--jq", '.login + " " + (.id|tostring)'],
+                         capture_output=True, text=True, timeout=30) if shutil.which("gh") else None
+    if not out or out.returncode != 0 or len(out.stdout.split()) != 2:
+        raise RuntimeError("git doesn't know your name and email yet. Run: git config --global user.name YOURNAME "
+                           "and git config --global user.email YOUR_GITHUB_EMAIL")
+    login, uid = out.stdout.split()
+    subprocess.run(["git", "config", "--global", "user.name", login])
+    subprocess.run(["git", "config", "--global", "user.email", f"{uid}+{login}@users.noreply.github.com"])
+
+
 def _github_url(repo: Path, branch: str) -> str:
     remote = _git(repo, "remote", "get-url", "origin", check=False)
     m = re.search(r"github\.com[:/](.+?)(?:\.git)?$", remote)
@@ -158,6 +173,7 @@ def _run_job(job: dict, repo: Path) -> None:
     base = None
     try:
         _git(repo, "fetch", "origin")
+        _ensure_identity(repo)
         if _git(repo, "status", "--porcelain"):
             raise RuntimeError(f"{repo.name} has unsaved changes on the Pi. Commit or discard them first.")
         base = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False).replace("origin/", "") or "main"
