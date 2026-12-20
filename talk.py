@@ -64,10 +64,11 @@ def loudness(chunk: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
-def record_until_silence(skip_ms: int = 0) -> bytes:
+def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS) -> bytes:
     """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard.
 
     skip_ms ignores the start of the recording, so the wake-up beep isn't mistaken for your voice.
+    wait_ms is how long to wait for you to start talking before giving up.
     """
     rec = subprocess.Popen(
         ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
@@ -92,7 +93,7 @@ def record_until_silence(skip_ms: int = 0) -> bytes:
                 quiet_ms += CHUNK_MS
                 if quiet_ms >= SILENCE_MS:
                     break
-            elif elapsed_ms >= skip_ms + WAIT_FOR_VOICE_MS:
+            elif elapsed_ms >= skip_ms + wait_ms:
                 break  # nobody started talking
     finally:
         rec.terminate()

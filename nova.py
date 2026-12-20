@@ -17,12 +17,15 @@ from pathlib import Path
 
 import numpy as np
 import openwakeword
-import websockets
+import websockets.exceptions
 from openai import AsyncOpenAI
 from openwakeword.model import Model
 
 from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
+
+# After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
+FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "10")) * 1000)
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
 # or the path to your own trained model file, e.g. models/habibi.onnx
@@ -124,9 +127,18 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                         print("Didn't hear a question.")
                         await asyncio.to_thread(beep, 440)
                         continue
-                    print("Thinking...")
-                    state("thinking")
-                    await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text)
+                    # Keep the conversation going: after each answer, listen for a follow-up
+                    # question for FOLLOW_UP_MS without needing the wake word again.
+                    while audio:
+                        print("Thinking...")
+                        state("thinking")
+                        await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text)
+                        if FOLLOW_UP_MS <= 0:
+                            break
+                        await asyncio.to_thread(beep, 1320, 0.08)  # short high blip = still listening
+                        print(f"Any follow-up? (listening for {FOLLOW_UP_MS // 1000} s)")
+                        state("listening")
+                        audio = await asyncio.to_thread(record_until_silence, 200, FOLLOW_UP_MS)
         except (websockets.exceptions.ConnectionClosed, OSError) as err:
             text = str(err)
             if "insufficient_quota" in text or "credit_balance" in text or "invalid_api_key" in text:
