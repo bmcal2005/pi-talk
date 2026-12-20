@@ -173,6 +173,11 @@ TOOLS += [
                     "('how are my stocks doing'). Also returns the stocks the user asks about most.",
      "parameters": {"type": "object", "properties": {
          "symbols": {"type": "array", "items": {"type": "string"}, "description": TICKER}}}},
+    {"type": "function", "name": "get_stock_news",
+     "description": "Latest news headlines for stocks. Leave symbols empty for news on the biggest movers in the "
+                    "user's watchlist today ('any news on my stocks'). Summarize the important bits, don't read every headline.",
+     "parameters": {"type": "object", "properties": {
+         "symbols": {"type": "array", "items": {"type": "string"}, "description": TICKER}}}},
     _item_tool("watchlist_add", "Add a stock to the user's watchlist.", "symbol", TICKER),
     _item_tool("watchlist_remove", "Remove a stock from the user's watchlist.", "symbol", TICKER),
 ]
@@ -180,7 +185,7 @@ TOOLS += [
 FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web_search,
              "get_todo_list": apps.get_todo_list, "todo_add": apps.todo_add, "todo_complete": apps.todo_complete,
              "todo_remove": apps.todo_remove, "todo_clear_done": apps.todo_clear_done,
-             "get_stock_quotes": apps.get_stock_quotes, "watchlist_add": apps.watchlist_add,
+             "get_stock_quotes": apps.get_stock_quotes, "get_stock_news": apps.get_stock_news, "watchlist_add": apps.watchlist_add,
              "watchlist_remove": apps.watchlist_remove}
 
 

@@ -3,7 +3,10 @@
 Both the screen (the To-do and Stocks circles) and Nova's voice use these functions,
 so "add milk to my list" shows up on screen right away.
 """
+import email.utils
 import json
+import time
+import xml.etree.ElementTree as ET
 import threading
 import urllib.parse
 import urllib.request
@@ -138,6 +141,10 @@ def quote(symbol: str) -> dict:
         "price": round(price, 2),
         "change_percent": round((price - prev) / prev * 100, 2) if prev else 0.0,
         "currency": meta.get("currency", "USD"),
+        "day_low": meta.get("regularMarketDayLow"),
+        "day_high": meta.get("regularMarketDayHigh"),
+        "week52_low": meta.get("fiftyTwoWeekLow"),
+        "week52_high": meta.get("fiftyTwoWeekHigh"),
     }
 
 
@@ -158,3 +165,48 @@ def get_stock_quotes(symbols: list[str] | None = None) -> dict:
     asked = watchlist()["asked"]
     favourites = sorted(asked, key=asked.get, reverse=True)[:5]
     return {"quotes": quotes, "most_asked_about": favourites}
+
+
+def stock_news(symbol: str, limit: int = 5) -> list[dict]:
+    """Latest headlines for one stock, from Yahoo Finance's free RSS feed."""
+    q = urllib.parse.urlencode({"s": symbol.upper(), "region": "US", "lang": "en-US"})
+    req = urllib.request.Request(f"https://feeds.finance.yahoo.com/rss/2.0/headline?{q}",
+                                 headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        root = ET.fromstring(resp.read())
+    news = []
+    for item in root.iter("item"):
+        when = item.findtext("pubDate") or ""
+        try:
+            hours = (time.time() - email.utils.parsedate_to_datetime(when).timestamp()) / 3600
+            age = f"{int(hours)}h ago" if hours < 48 else f"{int(hours // 24)}d ago"
+        except (TypeError, ValueError):
+            age = ""
+        news.append({"headline": (item.findtext("title") or "").strip(),
+                     "summary": (item.findtext("description") or "").strip()[:300],
+                     "age": age})
+        if len(news) >= limit:
+            break
+    return news
+
+
+def get_stock_news(symbols: list[str] | None = None) -> dict:
+    """Headlines for the given tickers, or for the biggest movers in the watchlist today."""
+    if symbols:
+        symbols = [s.upper().strip() for s in symbols]
+        _note_asked(symbols)
+        per_stock = 4
+    else:
+        quotes = [q for q in get_stock_quotes().get("quotes", []) if "error" not in q]
+        quotes.sort(key=lambda q: abs(q["change_percent"]), reverse=True)
+        symbols = [q["symbol"] for q in quotes[:4]]
+        per_stock = 2
+        if not symbols:
+            return {"error": "No watchlist prices available to pick stocks from."}
+    result = {}
+    for s in symbols[:6]:
+        try:
+            result[s] = stock_news(s, per_stock)
+        except Exception as err:
+            result[s] = {"error": f"no news ({type(err).__name__})"}
+    return {"news": result}
