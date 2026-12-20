@@ -31,6 +31,9 @@ load_dotenv()
 
 CODE_DIR = Path(os.path.expanduser(os.getenv("NOVA_CODE_DIR", "~/code")))
 DEFAULT_REPO = os.getenv("NOVA_CODE_REPO", "")
+# Repos where Nova commits straight to main and pushes main (no side branch), e.g. a sandbox repo.
+# Comma-separated folder names in ~/code. Every other repo keeps the safe new-branch flow.
+DIRECT_REPOS = {r.strip().lower() for r in os.getenv("NOVA_CODE_DIRECT_REPOS", "").split(",") if r.strip()}
 TIMEOUT = int(float(os.getenv("NOVA_CLAUDE_MINUTES", "15")) * 60)
 JOBS_FILE = Path(__file__).parent / "data" / "claude_jobs.json"
 
@@ -107,7 +110,10 @@ def _run_job(job: dict, repo: Path) -> None:
         _git(repo, "checkout", base)
         _git(repo, "pull", "--ff-only")
         branch = job.get("branch")
-        if branch:   # keep adding to an earlier job's branch
+        direct = repo.name.lower() in DIRECT_REPOS
+        if direct:   # sandbox repo: work right on main
+            branch, base_ref = base, _git(repo, "rev-parse", "HEAD")
+        elif branch:   # keep adding to an earlier job's branch
             _git(repo, "checkout", branch)
             _git(repo, "pull", "--ff-only", "origin", branch, check=False)
             base_ref = _git(repo, "rev-parse", "HEAD")
@@ -132,10 +138,15 @@ def _run_job(job: dict, repo: Path) -> None:
 
         commits = _git(repo, "log", "--oneline", f"{base_ref}..HEAD")
         _git(repo, "reset", "--hard", "-q")  # drop anything Claude left uncommitted
-        if commits:
+        if commits and direct:
+            _git(repo, "push", "origin", base)   # a normal push: never forced
+            job.update(status="done", answer=answer, branch=base, commits=commits.splitlines())
+        elif commits:
             _git(repo, "push", "-u", "origin", branch)
             job.update(status="done", answer=answer, branch=branch, commits=commits.splitlines(),
                        link=_github_url(repo, branch))
+        elif direct:
+            job.update(status="done", answer=answer or "Claude made no changes.", commits=[], branch=base)
         elif base_ref == base:   # new branch with nothing on it: tidy up
             _git(repo, "checkout", base)
             _git(repo, "branch", "-D", branch, check=False)
@@ -177,7 +188,7 @@ def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool 
     path = _find_repo(repo)
     job = {"id": int(time.time()), "repo": path.name, "task": task, "status": "working",
            "started": time.time()}
-    if continue_previous:
+    if continue_previous and path.name.lower() not in DIRECT_REPOS:
         earlier = [j for j in _load() if j["repo"] == path.name and j.get("branch")]
         if not earlier:
             return {"error": f"There's no earlier Nova branch in {path.name} to add to."}
@@ -186,7 +197,8 @@ def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool 
     _running.set()
     threading.Thread(target=_run_job, args=(job, path), daemon=True).start()
     return {"started": True, "repo": path.name,
-            "note": "Runs in the background on a new branch; Nova chimes when it's done."}
+            "note": ("Runs in the background and pushes straight to main" if path.name.lower() in DIRECT_REPOS
+                     else "Runs in the background on a new branch") + "; Nova chimes when it's done."}
 
 
 def claude_code_status() -> dict:
