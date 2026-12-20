@@ -26,7 +26,21 @@ MODEL = os.getenv("NOVA_MODEL", "gpt-realtime-2.1-mini")
 VOICE = os.getenv("NOVA_VOICE", "marin")
 MIC = os.getenv("NOVA_MIC", "plughw:3,0")          # from `arecord -l`: card 3, device 0
 SPEAKER = os.getenv("NOVA_SPEAKER", "default")      # default = whatever the Pi's audio output is set to
+VOLUME = float(os.getenv("NOVA_VOLUME", "0.3"))  # 1.0 = full blast, 0.3 = about a third; lower it if Nova is too loud
 SILENCE_RMS = int(os.getenv("NOVA_SILENCE_RMS", "500"))  # raise it if Nova never stops listening
+
+
+
+def set_volume(pcm: bytes, volume: float = None) -> bytes:
+    """Scale 16-bit audio by the volume setting (0.0 to 1.0)."""
+    volume = VOLUME if volume is None else volume
+    if volume >= 1.0:
+        return pcm
+    samples = array.array("h", pcm)
+    for i, x in enumerate(samples):
+        samples[i] = int(x * volume)
+    return samples.tobytes()
+
 
 RATE = 24000          # the realtime API wants 24 kHz, 16-bit, mono audio
 CHUNK_MS = 100
@@ -114,7 +128,7 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None) -> None:
                     player = start_player()
                     if on_speaking:
                         on_speaking()
-                await asyncio.to_thread(player.stdin.write, base64.b64decode(event.delta))
+                await asyncio.to_thread(player.stdin.write, set_volume(base64.b64decode(event.delta)))
             elif event.type == "response.output_audio_transcript.delta":
                 print(event.delta, end="", flush=True)
                 if on_text:

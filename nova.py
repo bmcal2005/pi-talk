@@ -21,7 +21,7 @@ import websockets
 from openai import AsyncOpenAI
 from openwakeword.model import Model
 
-from talk import (MIC, MODEL, SPEAKER, ask_nova, check_key, explain_error,
+from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
@@ -83,7 +83,7 @@ def beep(freq: float = 880, seconds: float = 0.15) -> None:
         samples.append(int(8000 * env * math.sin(2 * math.pi * freq * i / rate)))
     subprocess.run(
         ["aplay", "-q", "-D", SPEAKER, "-f", "S16_LE", "-r", str(rate), "-c", "1", "-t", "raw"],
-        input=struct.pack(f"<{n}h", *samples),
+        input=set_volume(struct.pack(f"<{n}h", *samples)),
         stderr=subprocess.DEVNULL,
     )
 
