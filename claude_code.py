@@ -54,6 +54,10 @@ SPOKEN = ("You were asked by voice through a smart speaker. Make the change in t
 
 _lock = threading.Lock()
 _running = threading.Event()
+# Nova must read the job back and hear "yes" before it runs. While waiting, nova.py listens for
+# the answer without needing the wake word.
+pending = {"task": None, "at": 0.0}
+CONFIRM_SECONDS = 60
 
 
 def _git(repo: Path, *args, check=True) -> str:
@@ -201,9 +205,23 @@ def _chime() -> None:
         pass
 
 
-def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool = False) -> dict:
+def awaiting_confirmation() -> bool:
+    return pending["task"] is not None and time.time() - pending["at"] < CONFIRM_SECONDS
+
+
+def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool = False,
+                    confirmed: bool = False) -> dict:
     """Voice tool: start a Claude Code job in one of the user's repos.
-    continue_previous: add to the branch of the last job in that repo instead of starting a new one."""
+    continue_previous: add to the branch of the last job in that repo instead of starting a new one.
+    confirmed: only true after Nova read the job back and the user said yes."""
+    if not confirmed or not awaiting_confirmation():
+        pending.update(task=task, at=time.time())
+        where = repo or ("the same repo as last time" if continue_previous else "your repo")
+        return {"needs_confirmation": True,
+                "say": f"Read this back and ask the user to confirm: Claude will {task}, in {where}, "
+                       f"and push it to GitHub. Only call ask_claude_code again with confirmed=true "
+                       f"if they clearly say yes; if they say no or change it, don't."}
+    pending.update(task=None, at=0.0)
     if not shutil.which("claude"):
         return {"error": "Claude Code isn't installed on the Pi yet."}
     if _running.is_set():

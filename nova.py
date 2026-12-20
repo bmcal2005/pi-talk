@@ -21,6 +21,7 @@ import websockets.exceptions
 from openai import AsyncOpenAI
 from openwakeword.model import Model
 
+import claude_code
 import music
 from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
@@ -140,11 +141,23 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                         continue
                     # Keep the conversation going: after each answer, listen for a follow-up
                     # question for FOLLOW_UP_MS without needing the wake word again.
+                    asked_at = None   # when Nova last asked to confirm a Claude job
                     while audio:
                         print("Thinking...")
                         state("thinking")
                         await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
                                        on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
+                        if claude_code.awaiting_confirmation() and claude_code.pending["at"] != asked_at:
+                            # Nova just asked "should I go ahead?": hear the answer without the wake word
+                            asked_at = claude_code.pending["at"]
+                            await asyncio.to_thread(beep, 1320, 0.08)
+                            print("Waiting for yes or no...")
+                            state("listening")
+                            audio = await asyncio.to_thread(record_until_silence, 200, 8000)
+                            if not audio:
+                                claude_code.pending.update(task=None, at=0.0)
+                            continue
+                        claude_code.pending.update(task=None, at=0.0)   # said no: forget the job
                         if FOLLOW_UP_MS <= 0:
                             break
                         await asyncio.to_thread(beep, 1320, 0.08)  # short high blip = still listening

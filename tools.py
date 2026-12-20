@@ -223,7 +223,9 @@ TOOLS += [
          "repo": {"type": "string", "description": "Repo name if the user said one, e.g. 'pi-talk'."},
          "continue_previous": {"type": "boolean", "description": "True when the user wants to keep adding to "
                                "an earlier job ('same one as yesterday'): reuses that job's repo and branch. Call "
-                               "claude_code_status first if you need to know which repo that was."}},
+                               "claude_code_status first if you need to know which repo that was."},
+         "confirmed": {"type": "boolean", "description": "Leave false the first time: the tool then asks you "
+                       "to read the job back. Set true only on the second call, after the user said yes."}},
          "required": ["task"]}},
     {"type": "function", "name": "play_music",
      "description": "Play music on the speaker from YouTube Music: a song, artist, album or vibe ('lofi beats'). "
