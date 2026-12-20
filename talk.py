@@ -53,6 +53,7 @@ def record_until_silence() -> bytes:
     rec = subprocess.Popen(
         ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
         stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,  # hides the harmless "Interrupted system call" when we stop it
     )
     chunks, heard_voice, quiet_ms = [], False, 0
     try:
