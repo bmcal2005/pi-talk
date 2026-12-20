@@ -220,7 +220,10 @@ TOOLS += [
                     "it started and that you'll chime when it's done.",
      "parameters": {"type": "object", "properties": {
          "task": {"type": "string", "description": "What Claude should do, in full sentences."},
-         "repo": {"type": "string", "description": "Repo name if the user said one, e.g. 'pi-talk'."}},
+         "repo": {"type": "string", "description": "Repo name if the user said one, e.g. 'pi-talk'."},
+         "continue_previous": {"type": "boolean", "description": "True when the user wants to keep adding to "
+                               "an earlier job ('same one as yesterday'): reuses that job's branch. Call "
+                               "claude_code_status first if you need to know which repo that was."}},
          "required": ["task"]}},
     {"type": "function", "name": "play_music",
      "description": "Play music on the speaker from YouTube Music: a song, artist, album or vibe ('lofi beats'). "

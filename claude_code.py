@@ -106,9 +106,16 @@ def _run_job(job: dict, repo: Path) -> None:
         base = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False).replace("origin/", "") or "main"
         _git(repo, "checkout", base)
         _git(repo, "pull", "--ff-only")
-        words = "-".join(re.findall(r"[a-z0-9]+", job["task"].lower())[:5]) or "change"
-        branch = f"nova/{datetime.now():%m%d-%H%M}-{words}"
-        _git(repo, "checkout", "-b", branch)
+        branch = job.get("branch")
+        if branch:   # keep adding to an earlier job's branch
+            _git(repo, "checkout", branch)
+            _git(repo, "pull", "--ff-only", "origin", branch, check=False)
+            base_ref = _git(repo, "rev-parse", "HEAD")
+        else:
+            words = "-".join(re.findall(r"[a-z0-9]+", job["task"].lower())[:5]) or "change"
+            branch = f"nova/{datetime.now():%m%d-%H%M}-{words}"
+            _git(repo, "checkout", "-b", branch)
+            base_ref = base
 
         cmd = ["claude", "-p", job["task"], "--output-format", "json",
                "--permission-mode", "acceptEdits", "--permission-prompts", "none",
@@ -123,15 +130,17 @@ def _run_job(job: dict, repo: Path) -> None:
         if failed:
             raise RuntimeError(f"Claude Code had a problem: {answer[:300]}")
 
-        commits = _git(repo, "log", "--oneline", f"{base}..HEAD")
+        commits = _git(repo, "log", "--oneline", f"{base_ref}..HEAD")
         _git(repo, "reset", "--hard", "-q")  # drop anything Claude left uncommitted
         if commits:
             _git(repo, "push", "-u", "origin", branch)
             job.update(status="done", answer=answer, branch=branch, commits=commits.splitlines(),
                        link=_github_url(repo, branch))
-        else:
+        elif base_ref == base:   # new branch with nothing on it: tidy up
             _git(repo, "checkout", base)
             _git(repo, "branch", "-D", branch, check=False)
+            job.update(status="done", answer=answer or "Claude made no changes.", commits=[], branch=None)
+        else:
             job.update(status="done", answer=answer or "Claude made no changes.", commits=[])
     except subprocess.TimeoutExpired:
         job.update(status="failed", answer=f"Claude Code took longer than {TIMEOUT // 60} minutes, so I stopped it.")
@@ -155,15 +164,24 @@ def _chime() -> None:
         pass
 
 
-def ask_claude_code(task: str, repo: str | None = None) -> dict:
-    """Voice tool: start a Claude Code job in one of the user's repos."""
+def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool = False) -> dict:
+    """Voice tool: start a Claude Code job in one of the user's repos.
+    continue_previous: add to the branch of the last job in that repo instead of starting a new one."""
     if not shutil.which("claude"):
         return {"error": "Claude Code isn't installed on the Pi yet."}
     if _running.is_set():
         return {"error": "Claude is still working on the last job. Ask me for its status."}
+    if continue_previous and not repo:   # "same one as yesterday": the last job's repo
+        last = [j for j in _load() if j.get("branch")]
+        repo = last[-1]["repo"] if last else None
     path = _find_repo(repo)
     job = {"id": int(time.time()), "repo": path.name, "task": task, "status": "working",
            "started": time.time()}
+    if continue_previous:
+        earlier = [j for j in _load() if j["repo"] == path.name and j.get("branch")]
+        if not earlier:
+            return {"error": f"There's no earlier Nova branch in {path.name} to add to."}
+        job["branch"] = earlier[-1]["branch"]
     _save_job(job)
     _running.set()
     threading.Thread(target=_run_job, args=(job, path), daemon=True).start()
@@ -172,12 +190,15 @@ def ask_claude_code(task: str, repo: str | None = None) -> dict:
 
 
 def claude_code_status() -> dict:
-    """Voice tool: what the latest Claude Code job is doing or did."""
+    """Voice tool: what the latest Claude Code job is doing or did, plus the few before it."""
     jobs = _load()
     if not jobs:
         return {"status": "no jobs yet", "repos": repos()}
     job = jobs[-1]
     info = {k: job.get(k) for k in ("repo", "task", "status", "answer", "branch", "commits")}
+    info["earlier_jobs"] = [{"when": datetime.fromtimestamp(j["started"]).strftime("%a %b %d %I:%M %p"),
+                             "repo": j["repo"], "task": j["task"][:120], "branch": j.get("branch")}
+                            for j in jobs[-6:-1]]
     if job["status"] == "working":
         info["minutes_so_far"] = round((time.time() - job["started"]) / 60, 1)
     if job.get("branch"):
