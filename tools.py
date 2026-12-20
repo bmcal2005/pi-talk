@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 
 import apps
+import hatch_light
 
 from dotenv import load_dotenv
 
@@ -200,6 +201,16 @@ TOOLS += [
                "Words from the memory to delete, or 'all'."),
     _item_tool("watchlist_add", "Add a stock to the user's watchlist.", "symbol", TICKER),
     _item_tool("watchlist_remove", "Remove a stock from the user's watchlist.", "symbol", TICKER),
+    {"type": "function", "name": "reading_light",
+     "description": "Control the user's Hatch light (their reading light): turn it on or off, change brightness or "
+                    "color, or check if it's on. Brighter/dimmer means change brightness by about 20. Takes a few "
+                    "seconds, so say something short like 'One sec' first.",
+     "parameters": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["on", "off", "status"]},
+         "brightness": {"type": "integer", "description": "1 to 100 percent. Leave out to keep the current level."},
+         "color": {"type": "string", "enum": sorted(hatch_light.COLORS),
+                   "description": "Leave out to keep the current color (warm white if it was off)."}},
+         "required": ["action"]}},
 ]
 
 FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web_search,
@@ -208,7 +219,8 @@ FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web
              "get_stock_quotes": apps.get_stock_quotes, "get_stock_news": apps.get_stock_news, "watchlist_add": apps.watchlist_add,
              "watchlist_remove": apps.watchlist_remove,
              "set_alarm": apps.set_alarm, "set_timer": apps.set_timer, "list_alarms": apps.list_alarms,
-             "delete_alarm": apps.delete_alarm, "remember": apps.remember, "forget": apps.forget}
+             "delete_alarm": apps.delete_alarm, "remember": apps.remember, "forget": apps.forget,
+             "reading_light": hatch_light.reading_light}
 
 
 def run_tool(name: str, arguments: str) -> str:

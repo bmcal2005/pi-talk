@@ -13,3 +13,6 @@ requests
 
 # Home screen
 kivy[base]>=2.3
+
+# Hatch reading light (unofficial Hatch API, logs in with your Hatch app account)
+hatch-rest-api
