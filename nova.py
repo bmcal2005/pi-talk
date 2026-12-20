@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Nova Pod, hands-free.
+
+Say the wake word, wait for the beep, ask your question, and Nova answers out loud.
+Until your own "Habibi" model is trained, the wake word is "hey Jarvis".
+
+Run it:   python nova.py
+Quit:     Ctrl+C
+"""
+
+import asyncio
+import math
+import os
+import struct
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import openwakeword
+import websockets
+from openai import AsyncOpenAI
+from openwakeword.model import Model
+
+from talk import (MIC, MODEL, SPEAKER, ask_nova, check_key, explain_error,
+                  record_until_silence, setup_session)
+
+# NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
+# or the path to your own trained model file, e.g. models/habibi.onnx
+WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL", "hey_jarvis")
+WAKE_THRESHOLD = float(os.getenv("NOVA_WAKE_THRESHOLD", "0.5"))  # 0 to 1; raise it if Nova wakes up by itself
+
+WAKE_RATE = 16000     # openWakeWord listens at 16 kHz
+FRAME = 1280          # 80 ms of audio per check
+
+
+def load_wake_model() -> tuple[Model, str]:
+    """Load the wake word model, downloading the built-in ones the first time."""
+    if WAKE_MODEL.endswith((".onnx", ".tflite")):
+        path = Path(WAKE_MODEL)
+        if not path.exists():
+            raise SystemExit(f"Wake word model not found: {path}")
+        openwakeword.utils.download_models(["hey_jarvis"])  # also fetches the shared feature models
+        model = Model(wakeword_models=[str(path)], inference_framework="onnx")
+        return model, path.stem
+    openwakeword.utils.download_models([WAKE_MODEL])
+    model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
+    return model, WAKE_MODEL
+
+
+def wait_for_wake_word(model: Model) -> None:
+    """Listen at 16 kHz until the wake word is heard. Blocks."""
+    model.reset()
+    rec = subprocess.Popen(
+        ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(WAKE_RATE), "-c", "1", "-t", "raw"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        while True:
+            chunk = rec.stdout.read(FRAME * 2)
+            if len(chunk) < FRAME * 2:
+                raise RuntimeError("The microphone stopped sending audio. Is it still plugged in?")
+            scores = model.predict(np.frombuffer(chunk, dtype=np.int16))
+            if max(scores.values()) >= WAKE_THRESHOLD:
+                return
+    finally:
+        rec.terminate()
+        rec.wait()
+
+
+def beep(freq: float = 880, seconds: float = 0.15) -> None:
+    """Play a short tone so you know Nova is listening."""
+    rate = 24000
+    n = int(rate * seconds)
+    fade = int(rate * 0.01)
+    samples = []
+    for i in range(n):
+        env = min(1.0, i / fade, (n - i) / fade)  # fade in and out, no clicks
+        samples.append(int(8000 * env * math.sin(2 * math.pi * freq * i / rate)))
+    subprocess.run(
+        ["aplay", "-q", "-D", SPEAKER, "-f", "S16_LE", "-r", str(rate), "-c", "1", "-t", "raw"],
+        input=struct.pack(f"<{n}h", *samples),
+        stderr=subprocess.DEVNULL,
+    )
+
+
+async def run() -> None:
+    check_key()
+    print("Loading the wake word model...")
+    model, wake_name = await asyncio.to_thread(load_wake_model)
+    client = AsyncOpenAI()
+
+    while True:  # reconnect if OpenAI ends the session (they time out after a while)
+        print(f"Connecting to OpenAI ({MODEL})...")
+        try:
+            async with client.realtime.connect(model=MODEL) as conn:
+                await setup_session(conn)
+                while True:
+                    print(f'\nSay "{wake_name.replace("_", " ")}" to wake Nova (Ctrl+C to quit)...')
+                    await asyncio.to_thread(wait_for_wake_word, model)
+                    await asyncio.to_thread(beep)
+                    print("Listening...")
+                    audio = await asyncio.to_thread(record_until_silence)
+                    if not audio:
+                        print("Didn't hear a question.")
+                        await asyncio.to_thread(beep, 440)
+                        continue
+                    print("Thinking...")
+                    await ask_nova(conn, audio)
+        except (websockets.exceptions.ConnectionClosed, OSError) as err:
+            text = str(err)
+            if "insufficient_quota" in text or "credit_balance" in text or "invalid_api_key" in text:
+                explain_error(err)
+            print(f"Lost the connection to OpenAI ({type(err).__name__}). Reconnecting in 3 seconds...")
+            await asyncio.sleep(3)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        print("\nBye!")
