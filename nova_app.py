@@ -36,7 +36,9 @@ Config.set("graphics", "width", "1080")
 Config.set("graphics", "height", "1080")
 Config.set("graphics", "fullscreen", "auto" if FULLSCREEN else "0")
 Config.set("graphics", "show_cursor", "0" if FULLSCREEN else "1")
-Config.set("input", "mouse", "mouse,multitouch_on_demand")
+# The touchscreen shows up twice (as a touch device and as a mouse), so every tap was counted twice.
+# disable_on_activity ignores the mouse copy while a real touch is happening.
+Config.set("input", "mouse", "mouse,multitouch_on_demand,disable_on_activity")
 
 from kivy.app import App  # noqa: E402
 from kivy.clock import Clock, mainthread  # noqa: E402
