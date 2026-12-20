@@ -8,3 +8,5 @@ __pycache__/
 
 # Test recordings
 *.wav
+data/
+nova.log

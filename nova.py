@@ -17,16 +17,29 @@ from pathlib import Path
 
 import numpy as np
 import openwakeword
-import websockets
+import websockets.exceptions
 from openai import AsyncOpenAI
 from openwakeword.model import Model
 
-from talk import (MIC, MODEL, SPEAKER, ask_nova, check_key, explain_error,
+import claude_code
+import music
+from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
+
+TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking the time...",
+              "web_search": "Searching the web...", "get_stock_quotes": "Checking stocks...", "get_stock_news": "Reading stock news...",
+              "get_todo_list": "Checking your list...",
+              "remember": "Remembering that...", "reading_light": "Talking to your Hatch...", "ask_claude_code": "Sending it to Claude...",
+              "claude_code_status": "Checking on Claude...", "play_music": "Finding that song...", "forget": "Forgetting that..."}
+
+# After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
+FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "0")) * 1000)   # off: say the wake word every time
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
 # or the path to your own trained model file, e.g. models/habibi.onnx
-WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL", "hey_jarvis")
+# Default: your trained "Habibi" model if it's there, otherwise hey_jarvis
+_HABIBI = Path(__file__).parent / "models" / "habibi.onnx"
+WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL") or (str(_HABIBI) if _HABIBI.exists() else "hey_jarvis")
 WAKE_THRESHOLD = float(os.getenv("NOVA_WAKE_THRESHOLD", "0.5"))  # 0 to 1; raise it if Nova wakes up by itself
 
 WAKE_RATE = 16000     # openWakeWord listens at 16 kHz
@@ -41,7 +54,7 @@ def load_wake_model() -> tuple[Model, str]:
             raise SystemExit(f"Wake word model not found: {path}")
         openwakeword.utils.download_models(["hey_jarvis"])  # also fetches the shared feature models
         model = Model(wakeword_models=[str(path)], inference_framework="onnx")
-        return model, path.stem
+        return model, path.stem.replace("_", " ").title()   # models/habibi.onnx -> "Habibi"
     openwakeword.utils.download_models([WAKE_MODEL])
     model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
     return model, WAKE_MODEL
@@ -83,7 +96,7 @@ def beep(freq: float = 880, seconds: float = 0.15) -> None:
         samples.append(int(8000 * env * math.sin(2 * math.pi * freq * i / rate)))
     subprocess.run(
         ["aplay", "-q", "-D", SPEAKER, "-f", "S16_LE", "-r", str(rate), "-c", "1", "-t", "raw"],
-        input=struct.pack(f"<{n}h", *samples),
+        input=set_volume(struct.pack(f"<{n}h", *samples)),
         stderr=subprocess.DEVNULL,
     )
 
@@ -114,8 +127,10 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                 await setup_session(conn)
                 while True:
                     print(f'\nSay "{wake_words}" to wake Nova (Ctrl+C to quit)...')
+                    music.duck(False)   # music back to normal while waiting
                     state("idle", wake_words)
                     await asyncio.to_thread(wait_for_wake_word, model, trigger)
+                    music.duck(True)    # music quiet while Nova listens and talks
                     await asyncio.to_thread(beep)
                     print("Listening...")
                     state("listening")
@@ -124,9 +139,31 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                         print("Didn't hear a question.")
                         await asyncio.to_thread(beep, 440)
                         continue
-                    print("Thinking...")
-                    state("thinking")
-                    await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text)
+                    # Keep the conversation going: after each answer, listen for a follow-up
+                    # question for FOLLOW_UP_MS without needing the wake word again.
+                    asked_at = None   # when Nova last asked to confirm a Claude job
+                    while audio:
+                        print("Thinking...")
+                        state("thinking")
+                        await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
+                                       on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
+                        if claude_code.awaiting_confirmation() and claude_code.pending["at"] != asked_at:
+                            # Nova just asked "should I go ahead?": hear the answer without the wake word
+                            asked_at = claude_code.pending["at"]
+                            await asyncio.to_thread(beep, 1320, 0.08)
+                            print("Waiting for yes or no...")
+                            state("listening")
+                            audio = await asyncio.to_thread(record_until_silence, 200, 8000)
+                            if not audio:
+                                claude_code.pending.update(task=None, at=0.0)
+                            continue
+                        claude_code.pending.update(task=None, at=0.0)   # said no: forget the job
+                        if FOLLOW_UP_MS <= 0:
+                            break
+                        await asyncio.to_thread(beep, 1320, 0.08)  # short high blip = still listening
+                        print(f"Any follow-up? (listening for {FOLLOW_UP_MS // 1000} s)")
+                        state("listening")
+                        audio = await asyncio.to_thread(record_until_silence, 200, FOLLOW_UP_MS)
         except (websockets.exceptions.ConnectionClosed, OSError) as err:
             text = str(err)
             if "insufficient_quota" in text or "credit_balance" in text or "invalid_api_key" in text:

@@ -10,16 +10,18 @@ Quit:     Ctrl+C in the terminal (or Esc on a keyboard)
 """
 
 import asyncio
-import json
 import math
 import os
 import threading
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+import apps
+import claude_code
+import music
+from tools import CITY, fetch_weather
 
 load_dotenv()
 os.environ.setdefault("KIVY_NO_ARGS", "1")
@@ -36,7 +38,9 @@ Config.set("graphics", "width", "1080")
 Config.set("graphics", "height", "1080")
 Config.set("graphics", "fullscreen", "auto" if FULLSCREEN else "0")
 Config.set("graphics", "show_cursor", "0" if FULLSCREEN else "1")
-Config.set("input", "mouse", "mouse,multitouch_on_demand")
+# The touchscreen shows up twice (as a touch device and as a mouse), so every tap was counted twice.
+# disable_on_activity ignores the mouse copy while a real touch is happening.
+Config.set("input", "mouse", "mouse,multitouch_on_demand,disable_on_activity")
 
 from kivy.app import App  # noqa: E402
 from kivy.clock import Clock, mainthread  # noqa: E402
@@ -45,12 +49,12 @@ from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle  # n
 from kivy.uix.behaviors import ButtonBehavior  # noqa: E402
 from kivy.uix.floatlayout import FloatLayout  # noqa: E402
 from kivy.uix.label import Label  # noqa: E402
-from kivy.uix.modalview import ModalView  # noqa: E402
+
+import screens  # noqa: E402  (needs Kivy configured first)
 
 HERE = Path(__file__).parent
 ASSETS = HERE / "assets"
 BACKGROUND = ASSETS / "background.jpg"   # circuit-board picture, cropped square
-CITY = os.getenv("NOVA_CITY", "Folsom, California")
 
 LabelBase.register(name="Pixel", fn_regular=str(ASSETS / "PressStart2P-Regular.ttf"))
 
@@ -68,49 +72,6 @@ STATUS_TEXT = {
     "thinking": "Thinking...",
     "speaking": "",
 }
-
-# Open-Meteo weather codes -> short words (https://open-meteo.com/en/docs)
-WEATHER_WORDS = {
-    0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog",
-    51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Icy drizzle", 57: "Icy drizzle",
-    61: "Rain", 63: "Rain", 65: "Heavy rain", 66: "Icy rain", 67: "Icy rain",
-    71: "Snow", 73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers",
-    82: "Heavy showers", 85: "Snow showers", 86: "Snow showers", 95: "Storms", 96: "Storms", 99: "Storms",
-}
-
-
-def get_json(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=10) as resp:
-        return json.load(resp)
-
-
-def fetch_weather(city: str) -> dict:
-    """Current weather and today's high/low from Open-Meteo (free, no key)."""
-    # "Folsom, California" -> look up "Folsom", then prefer the match in California.
-    name, _, region = (part.strip() for part in city.partition(","))
-    q = urllib.parse.urlencode({"name": name, "count": 10})
-    found = get_json(f"https://geocoding-api.open-meteo.com/v1/search?{q}").get("results")
-    if not found:
-        raise ValueError(f"City not found: {city}")
-    region = region.lower()
-    matches = [p for p in found if region and region in
-               (p.get("admin1", "") + " " + p.get("country", "")).lower()]
-    place = (matches or found)[0]
-    q = urllib.parse.urlencode({
-        "latitude": place["latitude"], "longitude": place["longitude"],
-        "current": "temperature_2m,weather_code",
-        "daily": "temperature_2m_max,temperature_2m_min",
-        "temperature_unit": "fahrenheit", "timezone": "auto", "forecast_days": 1,
-    })
-    data = get_json(f"https://api.open-meteo.com/v1/forecast?{q}")
-    return {
-        "city": place["name"],
-        "temp": round(data["current"]["temperature_2m"]),
-        "words": WEATHER_WORDS.get(data["current"]["weather_code"], ""),
-        "high": round(data["daily"]["temperature_2m_max"][0]),
-        "low": round(data["daily"]["temperature_2m_min"][0]),
-    }
-
 
 class AppCircle(ButtonBehavior, Label):
     """One of the four black circles on the home screen."""
@@ -168,11 +129,33 @@ class Home(FloatLayout):
             self.apps[name] = circle
             self.add_widget(circle)
 
+        # music bar: shows while a song plays, with previous / pause / next / stop
+        self.song = screens.RoundButton(fill=(0, 0, 0, 0.85), pill=True, size_hint=(None, None),
+                                        color=(1, 1, 1, 1), halign="center", valign="middle",
+                                        shorten=True, shorten_from="right")
+        self.song.bind(size=lambda w, s: setattr(w, "text_size", (s[0] * 0.88, s[1])))
+        self.music_buttons = {}
+        for action, label in (("previous", "<<"), ("pause", "||"), ("next", ">>"), ("stop", "[]")):
+            b = screens.RoundButton(text=label, fill=(0, 0, 0, 0.85), size_hint=(None, None),
+                                    font_name="Pixel", color=(1, 1, 1, 1))
+            b.bind(on_release=lambda w, a=action: self.music_tap(a))
+            self.music_buttons[action] = b
+        self.music_widgets = [self.song, *self.music_buttons.values()]
+        self.music_shown = False
+
+        # pop-up notification (e.g. "Pushed 10 commits"): tap it to close
+        self.toast = screens.RoundButton(fill=(0.07, 0.35, 0.18, 1), pill=True, size_hint=(None, None),
+                                         color=(1, 1, 1, 1), halign="center", valign="middle", markup=True)
+        self.toast.bind(size=lambda w, s: setattr(w, "text_size", (s[0] * 0.86, s[1] * 0.9)),
+                        on_release=lambda *_: self.hide_toast())
+        self.toast_event = None
+
         self.bind(pos=self.layout, size=self.layout)
         Clock.schedule_interval(self.tick, 1)
         Clock.schedule_interval(self.animate_ring, 1 / 30)
         Clock.schedule_once(lambda dt: self.refresh_weather(), 0)
         Clock.schedule_interval(lambda dt: self.refresh_weather(), 15 * 60)
+        Clock.schedule_interval(self.check_alarms, 1)
         self.tick(0)
 
     # ---- layout: everything is placed relative to the round screen's centre and radius ----
@@ -202,10 +185,56 @@ class Home(FloatLayout):
         place(self.apps["Stocks"], -0.33, -0.60, circle, circle)
         place(self.apps["Alarm"], 0.33, -0.60, circle, circle)
         self.ring_center = (cx, cy, r - 8)
+        self.toast.font_size = r * 0.05
+        place(self.toast, 0, 0.62, 1.4, 0.34)
+        self.song.font_size = r * 0.055
+        place(self.song, 0, 0.72, 1.0, 0.13)
+        for i, b in enumerate(self.music_buttons.values()):
+            b.font_size = r * 0.05
+            place(b, -0.3 + 0.2 * i, 0.535, 0.16, 0.16)
 
     # ---- clock and weather ----
     def tick(self, _dt):
         self.clock.text = time.strftime("%I:%M %p").lstrip("0")
+        self.show_music()
+        while claude_code.notifications:
+            self.show_toast(**claude_code.notifications.pop(0))
+
+    # ---- pop-up notification ----
+    def show_toast(self, title, body="", seconds=60):
+        esc = lambda t: t.replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
+        self.toast.text = f"[b]{esc(title)}[/b]\n{esc(body)}" if body else f"[b]{esc(title)}[/b]"
+        if self.toast.parent:
+            self.remove_widget(self.toast)
+        self.add_widget(self.toast)   # on top of everything, even an open app page
+        if self.toast_event:
+            self.toast_event.cancel()
+        self.toast_event = Clock.schedule_once(lambda dt: self.hide_toast(), seconds)
+
+    def hide_toast(self):
+        if self.toast.parent:
+            self.remove_widget(self.toast)
+
+    # ---- music bar ----
+    def show_music(self):
+        now = music.status()
+        if bool(now) != self.music_shown:
+            self.music_shown = bool(now)
+            for w in self.music_widgets:
+                if now and not w.parent:
+                    self.add_widget(w, index=len(self.children))  # under any open app page
+                elif not now and w.parent:
+                    self.remove_widget(w)
+        if now:
+            self.song.text = f"{now['title']} - {now['artist']}" if now["artist"] else now["title"]
+            self.music_buttons["pause"].text = ">" if now["paused"] else "||"
+
+    def music_tap(self, action):
+        now = music.status()
+        if action == "pause" and now and now["paused"]:
+            action = "resume"
+        threading.Thread(target=music.music_control, args=(action,), daemon=True).start()
+        Clock.schedule_once(lambda dt: self.show_music(), 0.3)
 
     def refresh_weather(self):
         def work():
@@ -230,8 +259,8 @@ class Home(FloatLayout):
             self.reply = ""
         if state == "idle":
             self.status.text = f'Say "{detail}"'
-        elif state == "error":
-            self.status.text = detail
+        elif state in ("error", "thinking") and detail:
+            self.status.text = detail   # e.g. "Searching the web..."
         elif state != "speaking":
             self.status.text = STATUS_TEXT.get(state, "")
 
@@ -250,20 +279,22 @@ class Home(FloatLayout):
         else:
             self.ring_color.a = 0
 
-    # ---- the four app circles ----
+    # ---- the four app circles open full-screen pages (see screens.py) ----
     def open_app(self, name):
-        if name == "Weather" and self.weather:
-            w = self.weather
-            text = f"{w['city']}\n\n{w['temp']}° F\n{w['words']}\n\nHigh {w['high']}°  Low {w['low']}°"
-        elif name == "Weather":
-            text = "Weather\n\nLoading..."
-        else:
-            text = f"{name}\n\nComing soon"
-        view = ModalView(size_hint=(0.62, 0.62), background_color=(0, 0, 0, 0.55))
-        body = TapLabel(text=text, font_size=self.height * 0.04, halign="center", color=(1, 1, 1, 1))
-        body.bind(on_release=lambda *_: view.dismiss())
-        view.add_widget(body)
-        view.open()
+        self.open_page(screens.PAGES[name])
+
+    def open_page(self, page_class, **kwargs):
+        page = page_class(self, **kwargs)
+        self.add_widget(page)
+        return page
+
+    # ---- alarms and timers: checked every second, even while another page is open ----
+    def check_alarms(self, _dt):
+        for item in apps.alarms_due():
+            for child in list(self.children):
+                if isinstance(child, screens.AlarmPage):
+                    child.reload()
+            self.open_page(screens.RingingPage, item=item)
 
 
 class NovaApp(App):
