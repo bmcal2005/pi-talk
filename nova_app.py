@@ -45,10 +45,10 @@ from kivy.clock import Clock, mainthread  # noqa: E402
 from kivy.core.text import LabelBase  # noqa: E402
 from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle  # noqa: E402
 from kivy.uix.behaviors import ButtonBehavior  # noqa: E402
-from kivy.uix.boxlayout import BoxLayout  # noqa: E402
 from kivy.uix.floatlayout import FloatLayout  # noqa: E402
 from kivy.uix.label import Label  # noqa: E402
-from kivy.uix.modalview import ModalView  # noqa: E402
+
+import screens  # noqa: E402  (needs Kivy configured first)
 
 HERE = Path(__file__).parent
 ASSETS = HERE / "assets"
@@ -132,6 +132,7 @@ class Home(FloatLayout):
         Clock.schedule_interval(self.animate_ring, 1 / 30)
         Clock.schedule_once(lambda dt: self.refresh_weather(), 0)
         Clock.schedule_interval(lambda dt: self.refresh_weather(), 15 * 60)
+        Clock.schedule_interval(self.check_alarms, 1)
         self.tick(0)
 
     # ---- layout: everything is placed relative to the round screen's centre and radius ----
@@ -209,145 +210,22 @@ class Home(FloatLayout):
         else:
             self.ring_color.a = 0
 
-    # ---- the four app circles ----
+    # ---- the four app circles open full-screen pages (see screens.py) ----
     def open_app(self, name):
-        if name == "Weather" and self.weather:
-            w = self.weather
-            text = f"{w['city']}\n\n{w['temp']}° F\n{w['words']}\n\nHigh {w['high']}°  Low {w['low']}°"
-        elif name == "Weather":
-            text = "Weather\n\nLoading..."
-        elif name == "To-do":
-            text = self.todo_text()
-        elif name == "Stocks":
-            return self.open_stocks()
-        else:
-            text = f"{name}\n\nComing soon"
-        view = ModalView(size_hint=(0.62, 0.62), background_color=(0, 0, 0, 0.55))
-        body = TapLabel(text=text, font_size=self.height * 0.035, halign="center", color=(1, 1, 1, 1))
-        body.bind(on_release=lambda *_: view.dismiss())
-        view.add_widget(body)
-        view.open()
+        self.open_page(screens.PAGES[name])
 
-    @staticmethod
-    def todo_text():
-        items = apps.todo_items()
-        open_items = [i["text"] for i in items if not i["done"]]
-        if not open_items:
-            return 'To-do\n\nNothing on your list!\n\nSay "add ... to my list"'
-        lines = [f"[  ] {t}" for t in open_items[:8]]
-        if len(open_items) > 8:
-            lines.append(f"+ {len(open_items) - 8} more")
-        return "To-do\n\n" + "\n".join(lines)
+    def open_page(self, page_class, **kwargs):
+        page = page_class(self, **kwargs)
+        self.add_widget(page)
+        return page
 
-    # ---- Stocks: pages of 7 (tap Next / Back); tap a stock for its details and news ----
-    PAGE = 7
-
-    def open_stocks(self):
-        fs = self.height * 0.032
-        view = ModalView(size_hint=(0.66, 0.66), background_color=(0, 0, 0, 0.9))
-        box = BoxLayout(orientation="vertical", spacing=self.height * 0.005)
-        title = TapLabel(text="Stocks", font_name="Pixel", font_size=fs, size_hint_y=None, height=fs * 2.2)
-        title.bind(on_release=lambda *_: view.dismiss())   # tap the title to close
-        rows = BoxLayout(orientation="vertical")
-        rows.add_widget(Label(text="Loading prices...", font_size=fs))
-        nav = BoxLayout(size_hint_y=None, height=fs * 2.2)
-        back = TapLabel(text="< Back", font_size=fs, color=(0.6, 0.8, 1, 1))
-        close = TapLabel(text="Close", font_size=fs, color=(0.8, 0.8, 0.8, 1))
-        nxt = TapLabel(text="Next >", font_size=fs, color=(0.6, 0.8, 1, 1))
-        close.bind(on_release=lambda *_: view.dismiss())
-        for w in (back, close, nxt):
-            nav.add_widget(w)
-        for w in (title, rows, nav):
-            box.add_widget(w)
-        view.add_widget(box)
-        view.open()
-
-        state = {"page": 0, "quotes": []}
-
-        def show():
-            quotes, page = state["quotes"], state["page"]
-            pages = max(1, -(-len(quotes) // self.PAGE))
-            title.text = f"Stocks {page + 1}/{pages}" if pages > 1 else "Stocks"
-            back.opacity = 1 if page > 0 else 0.25
-            nxt.opacity = 1 if page < pages - 1 else 0.25
-            rows.clear_widgets()
-            for q in quotes[page * self.PAGE:(page + 1) * self.PAGE]:
-                row = TapLabel(text=self.stock_row(q), markup=True, font_size=fs)
-                row.bind(on_release=lambda w, q=q: self.open_stock_detail(q))
-                rows.add_widget(row)
-            for _ in range(self.PAGE - len(rows.children)):   # keep rows the same height on the last page
-                rows.add_widget(Label())
-
-        def turn(step):
-            pages = max(1, -(-len(state["quotes"]) // self.PAGE))
-            state["page"] = min(max(0, state["page"] + step), pages - 1)
-            show()
-
-        back.bind(on_release=lambda *_: turn(-1))
-        nxt.bind(on_release=lambda *_: turn(1))
-
-        @mainthread
-        def loaded(result):
-            if "error" in result:
-                rows.clear_widgets()
-                rows.add_widget(Label(text='Your watchlist is empty.\nSay "add NVDA to my watchlist"',
-                                      font_size=fs, halign="center"))
-                return
-            state["quotes"] = result["quotes"]
-            show()
-
-        threading.Thread(target=lambda: loaded(apps.get_stock_quotes()), daemon=True).start()
-
-    @staticmethod
-    def stock_row(q):
-        if "error" in q:
-            return f"[b]{q['symbol']}[/b]   --"
-        pct = q["change_percent"]
-        color = "55dd77" if pct >= 0 else "ff6b6b"
-        return (f"[b]{q['symbol']}[/b]   ${q['price']:,.2f}   "
-                f"[color={color}]{'+' if pct >= 0 else ''}{pct:.2f}%[/color]")
-
-    def open_stock_detail(self, q):
-        fs = self.height * 0.026
-        view = ModalView(size_hint=(0.66, 0.66), background_color=(0, 0, 0, 0.92))
-        body = TapLabel(markup=True, font_size=fs, halign="center", valign="middle")
-        body.bind(size=lambda w, v: setattr(w, "text_size", (v[0] * 0.95, v[1])))
-        body.bind(on_release=lambda *_: view.dismiss())   # tap anywhere to go back to the list
-        body.text = self.stock_header(q, fs) + "\n\nLoading news..."
-        view.add_widget(body)
-        view.open()
-
-        def work():
-            try:
-                news = apps.stock_news(q["symbol"], 4)
-                lines = [f"[b]{self.shorten(n['headline'], 80)}[/b]  [color=aaaaaa]{n['age']}[/color]"
-                         for n in news] or ["No recent news."]
-            except Exception as err:
-                lines = [f"Couldn't load news ({type(err).__name__})"]
-            self.set_label(body, self.stock_header(q, fs) + "\n\n" + "\n\n".join(lines))
-        threading.Thread(target=work, daemon=True).start()
-
-    @staticmethod
-    def shorten(text, n):
-        return text if len(text) <= n else text[:n - 3].rsplit(" ", 1)[0] + "..."
-
-    @staticmethod
-    def stock_header(q, fs=30):
-        if "error" in q:
-            return f"[b]{q['symbol']}[/b]"
-        pct = q["change_percent"]
-        color = "55dd77" if pct >= 0 else "ff6b6b"
-        text = (f"[size={int(fs * 1.6)}][b]{q['symbol']}[/b][/size]\n{q.get('name', '')}\n\n"
-                f"[b]${q['price']:,.2f}[/b]   [color={color}]{'+' if pct >= 0 else ''}{pct:.2f}%[/color]")
-        if q.get("day_low") and q.get("day_high"):
-            text += f"\nDay  ${q['day_low']:,.2f} - ${q['day_high']:,.2f}"
-        if q.get("week52_low") and q.get("week52_high"):
-            text += f"\n52 wk  ${q['week52_low']:,.2f} - ${q['week52_high']:,.2f}"
-        return text
-
-    @mainthread
-    def set_label(self, label, text):
-        label.text = text
+    # ---- alarms and timers: checked every second, even while another page is open ----
+    def check_alarms(self, _dt):
+        for item in apps.alarms_due():
+            for child in list(self.children):
+                if isinstance(child, screens.AlarmPage):
+                    child.reload()
+            self.open_page(screens.RingingPage, item=item)
 
 
 class NovaApp(App):

@@ -178,6 +178,20 @@ TOOLS += [
                     "user's watchlist today ('any news on my stocks'). Summarize the important bits, don't read every headline.",
      "parameters": {"type": "object", "properties": {
          "symbols": {"type": "array", "items": {"type": "string"}, "description": TICKER}}}},
+    {"type": "function", "name": "set_alarm",
+     "description": "Set an alarm on the Nova Pod. Give the time in 24-hour HH:MM (7 am = 07:00, 7:30 pm = 19:30).",
+     "parameters": {"type": "object", "properties": {
+         "time_24h": {"type": "string", "description": "HH:MM, 24-hour."},
+         "label": {"type": "string", "description": "Optional name, e.g. 'gym'."},
+         "repeat": {"type": "string", "enum": ["once", "daily"]}}, "required": ["time_24h"]}},
+    {"type": "function", "name": "set_timer", "description": "Start a countdown timer.",
+     "parameters": {"type": "object", "properties": {
+         "minutes": {"type": "number"}, "seconds": {"type": "number"},
+         "label": {"type": "string", "description": "Optional name, e.g. 'pizza'."}}}},
+    {"type": "function", "name": "list_alarms", "description": "List alarms and running timers (with time left).",
+     "parameters": {"type": "object", "properties": {}}},
+    _item_tool("delete_alarm", "Cancel alarms or timers.", "which",
+               "A time like '7:00', a label, 'timer' for timers, or 'all'."),
     _item_tool("watchlist_add", "Add a stock to the user's watchlist.", "symbol", TICKER),
     _item_tool("watchlist_remove", "Remove a stock from the user's watchlist.", "symbol", TICKER),
 ]
@@ -186,7 +200,9 @@ FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web
              "get_todo_list": apps.get_todo_list, "todo_add": apps.todo_add, "todo_complete": apps.todo_complete,
              "todo_remove": apps.todo_remove, "todo_clear_done": apps.todo_clear_done,
              "get_stock_quotes": apps.get_stock_quotes, "get_stock_news": apps.get_stock_news, "watchlist_add": apps.watchlist_add,
-             "watchlist_remove": apps.watchlist_remove}
+             "watchlist_remove": apps.watchlist_remove,
+             "set_alarm": apps.set_alarm, "set_timer": apps.set_timer, "list_alarms": apps.list_alarms,
+             "delete_alarm": apps.delete_alarm}
 
 
 def run_tool(name: str, arguments: str) -> str:

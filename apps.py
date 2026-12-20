@@ -210,3 +210,116 @@ def get_stock_news(symbols: list[str] | None = None) -> dict:
         except Exception as err:
             result[s] = {"error": f"no news ({type(err).__name__})"}
     return {"news": result}
+
+
+# ---------------- Alarms and timers ----------------
+
+ALARMS_FILE = DATA / "alarms.json"
+
+
+def _alarms() -> dict:
+    return _load(ALARMS_FILE, {"alarms": [], "timers": [], "last_fired": ""})
+
+
+def _new_id() -> str:
+    return format(int(time.time() * 1000) % 10**9, "x")
+
+
+def _clock_text(hhmm: str) -> str:
+    h, m = map(int, hhmm.split(":"))
+    return f"{(h % 12) or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def _parse_time(when: str) -> str:
+    """'7', '7:30', '07:30', '19:05', '7:30 pm', '7pm' -> 'HH:MM' (24 hour)."""
+    text = when.strip().lower().replace(".", "")
+    pm, am = text.endswith("pm"), text.endswith("am")
+    text = text.removesuffix("pm").removesuffix("am").strip()
+    h, _, m = text.partition(":")
+    h, m = int(h), int(m or 0)
+    if pm and h < 12:
+        h += 12
+    if am and h == 12:
+        h = 0
+    if not (0 <= h < 24 and 0 <= m < 60):
+        raise ValueError(f"Not a valid time: {when}")
+    return f"{h:02d}:{m:02d}"
+
+
+def set_alarm(time_24h: str, label: str = "", repeat: str = "once") -> dict:
+    hhmm = _parse_time(time_24h)
+    with _lock:
+        a = _alarms()
+        a["alarms"] = [x for x in a["alarms"] if x["time"] != hhmm]   # one alarm per time
+        a["alarms"].append({"id": _new_id(), "time": hhmm, "label": label.strip(),
+                            "repeat": "daily" if repeat == "daily" else "once"})
+        a["alarms"].sort(key=lambda x: x["time"])
+        _save(ALARMS_FILE, a)
+    return {"alarm_set": _clock_text(hhmm), "repeat": repeat, "label": label}
+
+
+def set_timer(minutes: float = 0, seconds: float = 0, label: str = "") -> dict:
+    total = int(round(float(minutes or 0) * 60 + float(seconds or 0)))
+    if total <= 0:
+        return {"error": "The timer needs a length, like 5 minutes."}
+    with _lock:
+        a = _alarms()
+        a["timers"].append({"id": _new_id(), "ends_at": time.time() + total, "seconds": total, "label": label.strip()})
+        _save(ALARMS_FILE, a)
+    return {"timer_set_for_seconds": total, "label": label}
+
+
+def list_alarms() -> dict:
+    a, now = _alarms(), time.time()
+    return {
+        "alarms": [{"time": _clock_text(x["time"]), "repeat": x["repeat"], "label": x["label"]} for x in a["alarms"]],
+        "timers": [{"label": t["label"], "seconds_left": max(0, int(t["ends_at"] - now))} for t in a["timers"]],
+    }
+
+
+def delete_alarm(which: str = "") -> dict:
+    """Delete alarms or timers by id, time ('7:00', '7am') or label. 'all' clears everything."""
+    which = which.strip().lower()
+    try:
+        hhmm = _parse_time(which)
+    except (ValueError, TypeError):
+        hhmm = None
+    with _lock:
+        a = _alarms()
+        before = len(a["alarms"]) + len(a["timers"])
+
+        def keep(x):
+            if which in ("all", "everything"):
+                return False
+            return not (x["id"] == which or (hhmm and x.get("time") == hhmm)
+                        or (which and which in x.get("label", "").lower())
+                        or (which in ("timer", "timers", "the timer") and "ends_at" in x))
+        a["alarms"] = [x for x in a["alarms"] if keep(x)]
+        a["timers"] = [x for x in a["timers"] if keep(x)]
+        _save(ALARMS_FILE, a)
+        removed = before - len(a["alarms"]) - len(a["timers"])
+    return {"removed": removed} if removed else {"error": f"Nothing matched '{which}'", **list_alarms()}
+
+
+def alarms_due() -> list[dict]:
+    """Called every second by the screen. Returns alarms/timers that should ring now (each only once)."""
+    now = time.time()
+    minute = time.strftime("%Y-%m-%d %H:%M")
+    due = []
+    with _lock:
+        a = _alarms()
+        changed = False
+        for t in [t for t in a["timers"] if t["ends_at"] <= now]:
+            due.append({"kind": "timer", "label": t["label"] or "Timer", "text": "Time's up!"})
+            a["timers"].remove(t)
+            changed = True
+        if a.get("last_fired") != minute:
+            for x in [x for x in a["alarms"] if x["time"] == minute[-5:]]:
+                due.append({"kind": "alarm", "label": x["label"] or "Alarm", "text": _clock_text(x["time"])})
+                if x["repeat"] == "once":
+                    a["alarms"].remove(x)
+                a["last_fired"] = minute
+                changed = True
+        if changed:
+            _save(ALARMS_FILE, a)
+    return due
