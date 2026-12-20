@@ -15,7 +15,7 @@ LOCK="/tmp/nova.lock"
 run_loop() {
     # Only one Nova at a time, even if two autostart systems both start us.
     exec 9>"$LOCK"
-    flock -n 9 || { echo "Nova is already running."; exit 0; }
+    flock -n 9 || { echo "=== Not starting: another Nova still holds the lock ===" >>"$LOG"; exit 0; }
     source "$DIR/.venv/bin/activate"
     # wait up to a minute for Wi-Fi so the weather and OpenAI connect on the first try
     for _ in $(seq 30); do
@@ -36,11 +36,19 @@ case "${1:-}" in
     start)
         rm -f /tmp/nova.stop
         export DISPLAY="${DISPLAY:-:0}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-        nohup "$DIR/nova.sh" run >/dev/null 2>&1 &
-        echo "Nova started. See what it's doing with: ./nova.sh log" ;;
+        setsid nohup "$DIR/nova.sh" run >/dev/null 2>&1 < /dev/null &
+        sleep 3
+        if pgrep -f "nova.sh run" >/dev/null; then
+            echo "Nova started. The screen comes back in about 20 seconds. See what it's doing with: ./nova.sh log"
+        else
+            echo "Nova did not start. Run: tail -n 20 nova.log"
+        fi ;;
     stop)
         touch /tmp/nova.stop
         pkill -f "nova.sh run" ; pkill -f "nova_app.py"
+        # wait for it to really close (it holds the lock), then force it
+        for _ in $(seq 10); do pgrep -f "nova_app.py" >/dev/null || break; sleep 0.5; done
+        pkill -9 -f "nova_app.py" 2>/dev/null
         echo "Nova stopped." ;;
     restart) "$0" stop; sleep 2; "$0" start ;;
     log)   tail -n 40 -f "$LOG" ;;
