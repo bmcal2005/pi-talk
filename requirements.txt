@@ -10,3 +10,6 @@ scipy
 scikit-learn
 tqdm
 requests
+
+# Home screen
+kivy[base]>=2.3

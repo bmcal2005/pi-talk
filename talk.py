@@ -93,8 +93,11 @@ def start_player() -> subprocess.Popen:
     )
 
 
-async def ask_nova(conn, audio: bytes) -> None:
-    """Send one recording, then play Nova's spoken reply as it streams in."""
+async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None) -> None:
+    """Send one recording, then play Nova's spoken reply as it streams in.
+
+    on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply.
+    """
     step = CHUNK_BYTES * 10  # send about 1 second of audio per message
     for i in range(0, len(audio), step):
         await conn.input_audio_buffer.append(audio=base64.b64encode(audio[i:i + step]).decode())
@@ -109,9 +112,13 @@ async def ask_nova(conn, audio: bytes) -> None:
             if event.type == "response.output_audio.delta":
                 if player is None:
                     player = start_player()
+                    if on_speaking:
+                        on_speaking()
                 await asyncio.to_thread(player.stdin.write, base64.b64decode(event.delta))
             elif event.type == "response.output_audio_transcript.delta":
                 print(event.delta, end="", flush=True)
+                if on_text:
+                    on_text(event.delta)
             elif event.type == "error":
                 print(f"\n[OpenAI error] {event.error.message}")
                 break

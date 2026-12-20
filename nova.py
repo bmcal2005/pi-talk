@@ -47,9 +47,11 @@ def load_wake_model() -> tuple[Model, str]:
     return model, WAKE_MODEL
 
 
-def wait_for_wake_word(model: Model) -> None:
-    """Listen at 16 kHz until the wake word is heard. Blocks."""
+def wait_for_wake_word(model: Model, trigger=None) -> None:
+    """Listen at 16 kHz until the wake word is heard, or until trigger (a threading.Event) is set. Blocks."""
     model.reset()
+    if trigger is not None:
+        trigger.clear()
     rec = subprocess.Popen(
         ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(WAKE_RATE), "-c", "1", "-t", "raw"],
         stdout=subprocess.PIPE,
@@ -60,6 +62,8 @@ def wait_for_wake_word(model: Model) -> None:
             chunk = rec.stdout.read(FRAME * 2)
             if len(chunk) < FRAME * 2:
                 raise RuntimeError("The microphone stopped sending audio. Is it still plugged in?")
+            if trigger is not None and trigger.is_set():
+                return
             scores = model.predict(np.frombuffer(chunk, dtype=np.int16))
             if max(scores.values()) >= WAKE_THRESHOLD:
                 return
@@ -84,34 +88,51 @@ def beep(freq: float = 880, seconds: float = 0.15) -> None:
     )
 
 
-async def run() -> None:
+async def run(on_state=None, on_text=None, trigger=None) -> None:
+    """Nova's main loop. The home screen app passes callbacks to show what Nova is doing.
+
+    on_state(state, detail) gets: loading, connecting, idle, listening, thinking, speaking, reconnecting.
+    on_text(words) gets Nova's reply as it is spoken.
+    trigger is a threading.Event: set it to wake Nova without the wake word (e.g. a tap on the screen).
+    """
+    def state(name, detail=""):
+        if on_state:
+            on_state(name, detail)
+
     check_key()
     print("Loading the wake word model...")
+    state("loading")
     model, wake_name = await asyncio.to_thread(load_wake_model)
+    wake_words = wake_name.replace("_", " ")
     client = AsyncOpenAI()
 
     while True:  # reconnect if OpenAI ends the session (they time out after a while)
         print(f"Connecting to OpenAI ({MODEL})...")
+        state("connecting")
         try:
             async with client.realtime.connect(model=MODEL) as conn:
                 await setup_session(conn)
                 while True:
-                    print(f'\nSay "{wake_name.replace("_", " ")}" to wake Nova (Ctrl+C to quit)...')
-                    await asyncio.to_thread(wait_for_wake_word, model)
+                    print(f'\nSay "{wake_words}" to wake Nova (Ctrl+C to quit)...')
+                    state("idle", wake_words)
+                    await asyncio.to_thread(wait_for_wake_word, model, trigger)
                     await asyncio.to_thread(beep)
                     print("Listening...")
+                    state("listening")
                     audio = await asyncio.to_thread(record_until_silence, 400)  # skip the beep
                     if not audio:
                         print("Didn't hear a question.")
                         await asyncio.to_thread(beep, 440)
                         continue
                     print("Thinking...")
-                    await ask_nova(conn, audio)
+                    state("thinking")
+                    await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text)
         except (websockets.exceptions.ConnectionClosed, OSError) as err:
             text = str(err)
             if "insufficient_quota" in text or "credit_balance" in text or "invalid_api_key" in text:
                 explain_error(err)
             print(f"Lost the connection to OpenAI ({type(err).__name__}). Reconnecting in 3 seconds...")
+            state("reconnecting")
             await asyncio.sleep(3)
 
 
