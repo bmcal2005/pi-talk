@@ -12,6 +12,7 @@ import urllib.request
 import apps
 import claude_code
 import hatch_light
+import music
 
 from dotenv import load_dotenv
 
@@ -221,6 +222,18 @@ TOOLS += [
          "task": {"type": "string", "description": "What Claude should do, in full sentences."},
          "repo": {"type": "string", "description": "Repo name if the user said one, e.g. 'pi-talk'."}},
          "required": ["task"]}},
+    {"type": "function", "name": "play_music",
+     "description": "Play music on the speaker from YouTube Music: a song, artist, album or vibe ('lofi beats'). "
+                    "After that song it keeps playing similar songs. Keep your reply very short.",
+     "parameters": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "What to search, e.g. 'Blinding Lights The Weeknd'."}},
+         "required": ["query"]}},
+    {"type": "function", "name": "music_control",
+     "description": "Control the music: pause, resume, stop, next, previous, louder, quieter, or now_playing "
+                    "(what song is this).",
+     "parameters": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["pause", "resume", "stop", "next", "previous", "louder",
+                                                 "quieter", "now_playing"]}}, "required": ["action"]}},
     {"type": "function", "name": "claude_code_status",
      "description": "What the latest Claude Code job is doing or what it did (its answer, branch, commits).",
      "parameters": {"type": "object", "properties": {}}},
@@ -234,7 +247,8 @@ FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web
              "set_alarm": apps.set_alarm, "set_timer": apps.set_timer, "list_alarms": apps.list_alarms,
              "delete_alarm": apps.delete_alarm, "remember": apps.remember, "forget": apps.forget,
              "reading_light": hatch_light.reading_light,
-             "ask_claude_code": claude_code.ask_claude_code, "claude_code_status": claude_code.claude_code_status}
+             "ask_claude_code": claude_code.ask_claude_code, "claude_code_status": claude_code.claude_code_status,
+             "play_music": music.play_music, "music_control": music.music_control}
 
 
 def run_tool(name: str, arguments: str) -> str:

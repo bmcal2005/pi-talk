@@ -21,6 +21,7 @@ import websockets.exceptions
 from openai import AsyncOpenAI
 from openwakeword.model import Model
 
+import music
 from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
 
@@ -28,7 +29,7 @@ TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking th
               "web_search": "Searching the web...", "get_stock_quotes": "Checking stocks...", "get_stock_news": "Reading stock news...",
               "get_todo_list": "Checking your list...",
               "remember": "Remembering that...", "reading_light": "Talking to your Hatch...", "ask_claude_code": "Sending it to Claude...",
-              "claude_code_status": "Checking on Claude...", "forget": "Forgetting that..."}
+              "claude_code_status": "Checking on Claude...", "play_music": "Finding that song...", "forget": "Forgetting that..."}
 
 # After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
 FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "10")) * 1000)
@@ -125,8 +126,10 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                 await setup_session(conn)
                 while True:
                     print(f'\nSay "{wake_words}" to wake Nova (Ctrl+C to quit)...')
+                    music.duck(False)   # music back to normal while waiting
                     state("idle", wake_words)
                     await asyncio.to_thread(wait_for_wake_word, model, trigger)
+                    music.duck(True)    # music quiet while Nova listens and talks
                     await asyncio.to_thread(beep)
                     print("Listening...")
                     state("listening")

@@ -16,3 +16,7 @@ kivy[base]>=2.3
 
 # Hatch reading light (unofficial Hatch API, logs in with your Hatch app account)
 hatch-rest-api
+
+# Music (unofficial YouTube Music search + yt-dlp; also: sudo apt install -y mpv, and deno)
+ytmusicapi
+yt-dlp[default]
