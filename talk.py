@@ -146,3 +146,11 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         print("\nBye!")
+    except Exception as err:  # turn common setup problems into a plain message
+        text = str(err)
+        if "insufficient_quota" in text or "credit_balance" in text:
+            sys.exit("Your OpenAI account has no API credit. Add some at platform.openai.com -> Settings -> Billing, "
+                     "wait a few minutes, then try again.")
+        if "invalid_api_key" in text or "401" in text:
+            sys.exit("OpenAI rejected the API key. Check OPENAI_API_KEY in .env: it should start with sk-.")
+        raise
