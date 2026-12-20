@@ -3,10 +3,11 @@
 Claude Code runs on the Pi with your Claude Pro login. Your repos live in
 ~/code (change with NOVA_CODE_DIR). For each job Nova:
 
-  1. updates the repo's main branch and makes a new branch, nova/<date>-<words>
-  2. runs Claude Code on that branch: it may edit files and commit, nothing else
-  3. pushes ONLY that new branch to GitHub (never main), so you can look at the
-     change and merge it yourself from github.com
+  1. finds the repo in ~/code (cloning it from your GitHub the first time)
+  2. runs Claude Code on main: it may edit files and commit, nothing else
+  3. pushes main to GitHub (a normal push, never forced)
+Set NOVA_CODE_DIRECT_REPOS to an empty value (or a list of repo names) to have
+other repos use a new nova/... branch instead, for you to review and merge.
 
 Jobs run in the background (they can take a few minutes). Nova chimes when one
 finishes; ask "what did Claude do?" to hear the result.
@@ -33,7 +34,12 @@ CODE_DIR = Path(os.path.expanduser(os.getenv("NOVA_CODE_DIR", "~/code")))
 DEFAULT_REPO = os.getenv("NOVA_CODE_REPO", "")
 # Repos where Nova commits straight to main and pushes main (no side branch), e.g. a sandbox repo.
 # Comma-separated folder names in ~/code. Every other repo keeps the safe new-branch flow.
-DIRECT_REPOS = {r.strip().lower() for r in os.getenv("NOVA_CODE_DIRECT_REPOS", "").split(",") if r.strip()}
+# "*" (the default) means every repo. Set NOVA_CODE_DIRECT_REPOS= (empty) to always use side branches.
+DIRECT_REPOS = {r.strip().lower() for r in os.getenv("NOVA_CODE_DIRECT_REPOS", "*").split(",") if r.strip()}
+
+
+def _direct(name: str) -> bool:
+    return "*" in DIRECT_REPOS or name.lower() in DIRECT_REPOS
 TIMEOUT = int(float(os.getenv("NOVA_CLAUDE_MINUTES", "15")) * 60)
 JOBS_FILE = Path(__file__).parent / "data" / "claude_jobs.json"
 
@@ -63,10 +69,30 @@ def repos() -> list[str]:
     return sorted(p.name for p in CODE_DIR.iterdir() if (p / ".git").exists())
 
 
+def _clone(name: str) -> Path | None:
+    """Clone one of the user's GitHub repos into ~/code by (fuzzy) name, using the gh login."""
+    if not shutil.which("gh"):
+        return None
+    out = subprocess.run(["gh", "repo", "list", "--limit", "200", "--json", "name", "-q", ".[].name"],
+                         capture_output=True, text=True, timeout=60)
+    want = name.lower().replace(" ", "").replace("-", "").replace("_", "")
+    for repo in out.stdout.split():
+        if want and want in repo.lower().replace("-", "").replace("_", ""):
+            CODE_DIR.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["gh", "repo", "clone", repo, str(CODE_DIR / repo)], capture_output=True, timeout=300)
+            return CODE_DIR / repo if (CODE_DIR / repo / ".git").exists() else None
+    return None
+
+
 def _find_repo(name: str | None) -> Path:
     found = repos()
+    if name and not any(name.lower().replace(" ", "").replace("-", "") in r.lower().replace("-", "").replace("_", "")
+                        for r in found):
+        cloned = _clone(name)
+        if cloned:
+            return cloned
     if not found:
-        raise RuntimeError(f"No repos in {CODE_DIR}. Clone one there first.")
+        raise RuntimeError(f"No repos in {CODE_DIR}, and I couldn't find '{name}' on your GitHub.")
     wanted = (name or DEFAULT_REPO or "").lower().replace(" ", "").replace("-", "")
     if not wanted:
         if len(found) == 1:
@@ -110,7 +136,7 @@ def _run_job(job: dict, repo: Path) -> None:
         _git(repo, "checkout", base)
         _git(repo, "pull", "--ff-only")
         branch = job.get("branch")
-        direct = repo.name.lower() in DIRECT_REPOS
+        direct = _direct(repo.name)
         if direct:   # sandbox repo: work right on main
             branch, base_ref = base, _git(repo, "rev-parse", "HEAD")
         elif branch:   # keep adding to an earlier job's branch
@@ -188,7 +214,7 @@ def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool 
     path = _find_repo(repo)
     job = {"id": int(time.time()), "repo": path.name, "task": task, "status": "working",
            "started": time.time()}
-    if continue_previous and path.name.lower() not in DIRECT_REPOS:
+    if continue_previous and not _direct(path.name):
         earlier = [j for j in _load() if j["repo"] == path.name and j.get("branch")]
         if not earlier:
             return {"error": f"There's no earlier Nova branch in {path.name} to add to."}
@@ -197,7 +223,7 @@ def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool 
     _running.set()
     threading.Thread(target=_run_job, args=(job, path), daemon=True).start()
     return {"started": True, "repo": path.name,
-            "note": ("Runs in the background and pushes straight to main" if path.name.lower() in DIRECT_REPOS
+            "note": ("Runs in the background and pushes straight to main" if _direct(path.name)
                      else "Runs in the background on a new branch") + "; Nova chimes when it's done."}
 
 

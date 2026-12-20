@@ -215,14 +215,14 @@ TOOLS += [
          "required": ["action"]}},
     {"type": "function", "name": "ask_claude_code",
      "description": "Hand a coding job to Claude Code on the user's GitHub repos (fix, add, change, explain code, "
-                    "update a README...). It runs in the background for a few minutes on a NEW branch and pushes "
-                    "only that branch, never main. Repeat the user's request clearly as the task. Tell the user "
+                    "update a README, make commits...). It runs in the background for a few minutes, then pushes "
+                    "to GitHub (main by default). Any of the user's GitHub repos works. Repeat the user's request clearly as the task. Tell the user "
                     "it started and that you'll chime when it's done.",
      "parameters": {"type": "object", "properties": {
          "task": {"type": "string", "description": "What Claude should do, in full sentences."},
          "repo": {"type": "string", "description": "Repo name if the user said one, e.g. 'pi-talk'."},
          "continue_previous": {"type": "boolean", "description": "True when the user wants to keep adding to "
-                               "an earlier job ('same one as yesterday'): reuses that job's branch. Call "
+                               "an earlier job ('same one as yesterday'): reuses that job's repo and branch. Call "
                                "claude_code_status first if you need to know which repo that was."}},
          "required": ["task"]}},
     {"type": "function", "name": "play_music",
