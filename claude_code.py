@@ -15,6 +15,7 @@ finishes; ask "what did Claude do?" to hear the result.
 Test it by itself:  python claude_code.py "add a line about Nova to the README"
 """
 
+import difflib
 import json
 import os
 import re
@@ -56,7 +57,7 @@ _lock = threading.Lock()
 _running = threading.Event()
 # Nova must read the job back and hear "yes" before it runs. While waiting, nova.py listens for
 # the answer without needing the wake word.
-pending = {"task": None, "at": 0.0}
+pending = {"task": None, "repo": None, "at": 0.0}
 CONFIRM_SECONDS = 60
 
 
@@ -73,39 +74,61 @@ def repos() -> list[str]:
     return sorted(p.name for p in CODE_DIR.iterdir() if (p / ".git").exists())
 
 
-def _clone(name: str) -> Path | None:
-    """Clone one of the user's GitHub repos into ~/code by (fuzzy) name, using the gh login."""
-    if not shutil.which("gh"):
-        return None
-    out = subprocess.run(["gh", "repo", "list", "--limit", "200", "--json", "name", "-q", ".[].name"],
-                         capture_output=True, text=True, timeout=60)
-    want = name.lower().replace(" ", "").replace("-", "").replace("_", "")
-    for repo in out.stdout.split():
-        if want and want in repo.lower().replace("-", "").replace("_", ""):
-            CODE_DIR.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["gh", "repo", "clone", repo, str(CODE_DIR / repo)], capture_output=True, timeout=300)
-            return CODE_DIR / repo if (CODE_DIR / repo / ".git").exists() else None
-    return None
+_FILLER = {"my", "the", "a", "repo", "repository", "project", "called", "named"}
+_gh_cache = {"names": [], "at": 0.0}
 
 
-def _find_repo(name: str | None) -> Path:
-    found = repos()
-    if name and not any(name.lower().replace(" ", "").replace("-", "") in r.lower().replace("-", "").replace("_", "")
-                        for r in found):
-        cloned = _clone(name)
-        if cloned:
-            return cloned
-    if not found:
-        raise RuntimeError(f"No repos in {CODE_DIR}, and I couldn't find '{name}' on your GitHub.")
-    wanted = (name or DEFAULT_REPO or "").lower().replace(" ", "").replace("-", "")
-    if not wanted:
-        if len(found) == 1:
-            return CODE_DIR / found[0]
-        raise RuntimeError(f"Which repo? I have: {', '.join(found)}")
-    for r in found:
-        if wanted in r.lower().replace("-", "").replace("_", ""):
-            return CODE_DIR / r
-    raise RuntimeError(f"No repo called {name}. I have: {', '.join(found)}")
+def _norm(name: str) -> str:
+    """'my Achievement Sandbox repo' -> 'achievementsandbox'"""
+    words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if w not in _FILLER]
+    return "".join(words)
+
+
+def _github_repos() -> list[str]:
+    """The user's GitHub repo names (cached for 10 minutes)."""
+    if shutil.which("gh") and time.time() - _gh_cache["at"] > 600:
+        out = subprocess.run(["gh", "repo", "list", "--limit", "300", "--json", "name", "-q", ".[].name"],
+                             capture_output=True, text=True, timeout=60)
+        if out.returncode == 0:
+            _gh_cache.update(names=out.stdout.split(), at=time.time())
+    return _gh_cache["names"]
+
+
+def match_repo(name: str | None) -> dict:
+    """Find the repo the user meant, even if they said it loosely or it was misheard.
+    Returns {"repo": name, "exact": bool} or {"repo": None, "close": [...], "all": [...]}."""
+    names = sorted(set(repos()) | set(_github_repos()), key=str.lower)
+    if not name:
+        name = DEFAULT_REPO
+        if not name:
+            if len(names) == 1:
+                return {"repo": names[0], "exact": True}
+            return {"repo": None, "close": [], "all": names[:30]}
+    want = _norm(name)
+    by_norm = {_norm(n): n for n in names}
+    if want in by_norm:
+        return {"repo": by_norm[want], "exact": True}
+    contains = [n for k, n in by_norm.items() if want and (want in k or k in want)]
+    if len(contains) == 1:
+        return {"repo": contains[0], "exact": False}
+    close = difflib.get_close_matches(want, list(by_norm), n=3, cutoff=0.6)
+    close = [by_norm[c] for c in close] or contains[:3]
+    if len(close) == 1 or (close and difflib.SequenceMatcher(None, want, _norm(close[0])).ratio() > 0.85):
+        return {"repo": close[0], "exact": False}
+    return {"repo": None, "close": close, "all": names[:30]}
+
+
+def _find_repo(name: str) -> Path:
+    """Path to the repo in ~/code, cloning it from GitHub the first time."""
+    path = CODE_DIR / name
+    if not (path / ".git").exists():
+        if not shutil.which("gh"):
+            raise RuntimeError(f"{name} isn't on the Pi and gh isn't set up to download it.")
+        CODE_DIR.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["gh", "repo", "clone", name, str(path)], capture_output=True, timeout=300)
+        if not (path / ".git").exists():
+            raise RuntimeError(f"Couldn't download {name} from GitHub.")
+    return path
 
 
 def _load() -> list:
@@ -214,21 +237,31 @@ def ask_claude_code(task: str, repo: str | None = None, continue_previous: bool 
     """Voice tool: start a Claude Code job in one of the user's repos.
     continue_previous: add to the branch of the last job in that repo instead of starting a new one.
     confirmed: only true after Nova read the job back and the user said yes."""
-    if not confirmed or not awaiting_confirmation():
-        pending.update(task=task, at=time.time())
-        where = repo or ("the same repo as last time" if continue_previous else "your repo")
-        return {"needs_confirmation": True,
-                "say": f"Read this back and ask the user to confirm: Claude will {task}, in {where}, "
-                       f"and push it to GitHub. Only call ask_claude_code again with confirmed=true "
-                       f"if they clearly say yes; if they say no or change it, don't."}
-    pending.update(task=None, at=0.0)
+    if continue_previous and not repo:   # "same one as yesterday": the last job's repo
+        last = [j for j in _load() if j.get("branch")]
+        repo = last[-1]["repo"] if last else None
+    found = match_repo(repo)
+    if not found["repo"]:
+        pending.update(task=task, repo=None, at=time.time())   # so Nova listens for their answer
+        return {"repo_not_found": repo, "maybe_you_meant": found["close"], "their_repos": found["all"],
+                "say": "Tell the user you couldn't find that repo. If maybe_you_meant has names, ask if they "
+                       "meant one of those; otherwise read a few of their_repos. Then try again with the "
+                       "exact name they pick."}
+    said, repo = repo, found["repo"]
+    if not confirmed or not awaiting_confirmation() or pending.get("repo") != repo:
+        pending.update(task=task, repo=repo, at=time.time())
+        heard = ("" if found["exact"] else
+                 f"(The user said '{said}', which isn't an exact repo name; the closest one is {repo}. Say that, "
+                 f"e.g. 'I don't see that exact name, but you have {repo}, is that the one?') ")
+        return {"needs_confirmation": True, "repo": repo,
+                "say": f"{heard}Read this back and ask the user to confirm: Claude will {task}, in {repo}, "
+                       f"and push it to GitHub. Only call ask_claude_code again with confirmed=true and "
+                       f"repo='{repo}' if they clearly say yes; if they say no or change it, don't."}
+    pending.update(task=None, repo=None, at=0.0)
     if not shutil.which("claude"):
         return {"error": "Claude Code isn't installed on the Pi yet."}
     if _running.is_set():
         return {"error": "Claude is still working on the last job. Ask me for its status."}
-    if continue_previous and not repo:   # "same one as yesterday": the last job's repo
-        last = [j for j in _load() if j.get("branch")]
-        repo = last[-1]["repo"] if last else None
     path = _find_repo(repo)
     job = {"id": int(time.time()), "repo": path.name, "task": task, "status": "working",
            "started": time.time()}
@@ -267,7 +300,10 @@ if __name__ == "__main__":
         print("Repos:", repos() or f"none in {CODE_DIR}")
         print(json.dumps(claude_code_status(), indent=2))
         sys.exit()
-    print(ask_claude_code(" ".join(sys.argv[1:])))
+    first = ask_claude_code(" ".join(sys.argv[1:]))
+    print(first)
+    if first.get("needs_confirmation"):
+        print(ask_claude_code(" ".join(sys.argv[1:]), first["repo"], confirmed=True))
     while _running.is_set():
         time.sleep(2)
     print(json.dumps(claude_code_status(), indent=2))
