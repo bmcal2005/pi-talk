@@ -1,27 +1,255 @@
 # Nova Pod (Pi-Talk)
 
-A smart speaker I'm building from scratch: a 3D-printed sphere with a round touchscreen, a Raspberry Pi 4 inside, and a voice assistant you can actually have a conversation with. Say "hey Jarvis", ask something, and Nova answers out loud.
+Nova Pod is a smart speaker I'm designing and building from scratch. It's a 200 mm 3D-printed sphere with a round touchscreen on the front, two speakers in the sides, and a Raspberry Pi 4 inside. Say "hey Jarvis" and you can ask it for the weather, have it wake you up, play a song, talk through a decision, or send a coding job to one of your GitHub repos.
 
 <p align="center">
   <img src="docs/images/home.png" width="420" alt="Nova's round home screen: clock, weather, and circles for Weather, Stocks, Alarm and To-do over a colorful circuit-board drawing">
 </p>
 
-Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to build one end to end: the enclosure, the wiring, the touchscreen interface, the conversation software, and a wake word I trained myself.
+Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to build one end to end, because it touches every layer of a real product: mechanical design, electronics, an interface, conversation software, and a small machine-learning model for the wake word.
+
+**At a glance**
+
+| | |
+| --- | --- |
+| Computer | Raspberry Pi 4B, about 2,900 lines of Python |
+| Voice | Speech-to-speech over one streaming OpenAI connection, with 23 callable functions |
+| Wake word | On-device neural network checked 12.5 times a second, plus a custom "Habibi" model I trained |
+| Audio | 16 kHz for the wake word, 24 kHz for speech, with voice detection and echo rejection |
+| Interface | Multithreaded Kivy app on a 5" round touchscreen, 1080 × 1080 |
+| Enclosure | Ø 200 mm sphere, 12.5° screen tilt, modeled in SolidWorks |
+
+**Contents:** [What it does](#what-it-does) · [System design](#system-design) · [Voice pipeline](#voice-pipeline) · [Wake word model](#wake-word-model) · [Software engineering](#software-engineering) · [Electronics](#electronics) · [Enclosure](#enclosure) · [The interface](#the-interface) · [Problems I ran into](#problems-i-ran-into) · [Status](#status) · [Quick start](#quick-start) · [Documentation](#documentation)
 
 ## What it does
 
-- **Talks.** One OpenAI realtime voice model listens, thinks and speaks over a single connection, so replies start quickly and it remembers what you said earlier in the conversation.
-- **Holds a conversation.** Quick questions get a quick answer. If Nova asks you something back, you can reply without the wake word.
-- **Looks things up.** Weather, web search, stock prices and stock news.
-- **Runs four touchscreen apps.** Weather, Stocks, Alarm (with timers) and To-do. Everything on them also works by voice.
-- **Remembers you.** Facts you tell it are saved on the Pi and used in later conversations.
-- **Controls things.** YouTube Music, a Hatch bedside light, and Claude Code jobs on your GitHub repos.
+- **Conversation:** quick questions get a short answer. For anything more open, Nova gives its own take and asks you something back, and you can reply without the wake word.
+- **Live information:** weather, web search, stock prices and stock headlines.
+- **Apps:** alarms, timers, a to-do list and a watchlist, by voice or by touch.
+- **Long-term memory:** facts you tell it carry over to later conversations.
+- **Control:** YouTube Music, a Hatch bedside light, and coding jobs on GitHub repos through Claude Code.
 
 <p align="center">
   <img src="docs/images/app-pages.png" width="760" alt="Six app pages: weather, stock list, stock detail, to-do list, alarms, and a ringing alarm with a STOP button">
 </p>
 
 *Screenshots are from the real app running with sample data.*
+
+## System design
+
+```mermaid
+flowchart TB
+    mic["Wireless mic"] --> wake["Wake word<br>neural network"]
+    subgraph pi["Raspberry Pi 4B"]
+        wake --> rec["Recorder with<br>voice detection"]
+        rec --> loop["Conversation loop"]
+        loop <--> tools["23 functions"]
+        tools <--> data[("JSON files")]
+        loop <--> ui["Kivy interface"]
+        ui <--> data
+    end
+    loop <-->|"24 kHz audio,<br>function calls"| ai["OpenAI<br>realtime model"]
+    tools <--> net["Weather, stocks,<br>web, music"]
+    loop --> spk["Speakers"]
+    ui <--> touch["Round touchscreen"]
+```
+
+The wake word, recording, interface, alarms and stored data all run on the Pi. The cloud model handles understanding and speech, and asks the Pi to run a function whenever it needs live data or has to change something.
+
+## Voice pipeline
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Listening: wake word or tap
+    Listening --> Waiting: 6 s with no speech
+    Listening --> Thinking: 1.2 s of quiet
+    Thinking --> Thinking: run a function
+    Thinking --> Speaking: first audio arrives
+    Speaking --> Waiting: answer is a statement
+    Speaking --> Reply: answer is a question
+    Reply --> Thinking: real reply
+    Reply --> Waiting: silence, noise or echo
+```
+
+### Knowing when you've finished talking
+
+Audio is captured in 100 ms blocks at 24 kHz, 16-bit, mono. Each block has $N = 2400$ samples, and Nova measures its loudness as the root mean square:
+
+```math
+\text{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} x_i^2}
+```
+
+A block louder than the threshold counts as speech. Three rules turn that into a clean recording:
+
+| Rule | Value | Why |
+| --- | --- | --- |
+| Speech needed to start | 300 ms in total | A click or cough doesn't count as a question |
+| Quiet needed to stop | 1.2 s | Leaves room for a pause in the middle of a sentence |
+| Start of recording ignored | 400 ms | Skips Nova's own beep |
+
+I set the threshold by measuring my mic. The room sat near 100 and my voice reached 200 to 470, so mine is 170.
+
+### One model instead of three
+
+A common design chains speech-to-text, a chat model, and text-to-speech. Each hop adds delay and another place to fail. Nova sends your recording to one realtime model that takes in audio and produces audio. Playback starts when the first piece arrives, not when the whole answer is ready.
+
+### Function calling
+
+The model can't reach the internet or your lists. It gets a typed description of 23 functions and replies with the name and arguments of the one it wants. The Pi runs it and returns JSON, and the model either asks for another or answers. An error goes back as data too, so Nova can say what went wrong instead of crashing.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant Pi as Nova on the Pi
+    participant AI as Realtime model
+    participant API as Weather service
+    You->>Pi: "Do I need a jacket?"
+    Pi->>AI: Recorded audio
+    AI->>Pi: get_weather()
+    Pi->>API: Forecast request
+    API->>Pi: Temperature, wind, rain
+    Pi->>AI: Result as JSON
+    AI->>Pi: Spoken answer, streamed
+    Pi->>You: Voice and on-screen text
+```
+
+### Rejecting its own voice
+
+When Nova asks a question, it opens the mic without a wake word, right next to its own speakers. Every reply recorded that way has to pass a check before Nova answers it:
+
+1. Turn the recording into text. If it has no words, it was noise.
+2. Match its words, in order, against the sentence Nova just said.
+3. Drop it if at least 80% of the words match.
+
+Replies under five words skip the match, because "hip hop" is a fair answer to "jazz or hip hop?" For example, after Nova says *"It's 64 and partly cloudy. Are you heading out today?"*:
+
+| What the mic picked up | Result |
+| --- | --- |
+| "it's sixty four and partly cloudy are you heading out today" | Dropped as echo |
+| "yeah going for a run" | Accepted |
+
+## Wake word model
+
+Waking up has to work without streaming your room to the internet, so it runs on the Pi using [openWakeWord](https://github.com/dscripka/openWakeWord). A shared network turns sound into 96-number summaries, one every 80 ms. A small classifier then looks at the last 16 of them, covering roughly 2 seconds of sound, and scores how likely it is that you said the wake word.
+
+I trained that classifier for "Habibi" on synthetic speech in Google Colab, using generated voices mixed with background noise and room echo.
+
+| Layer | Size | Trained parameters |
+| --- | --- | --- |
+| Input | 16 × 96, flattened to 1,536 | |
+| Fully connected, LayerNorm, ReLU | 1,536 → 32 | 49,248 |
+| Fully connected, LayerNorm, ReLU | 32 → 32 | 1,120 |
+| Fully connected, sigmoid | 32 → 1 | 33 |
+| **Total** | **203 KB file** | **50,401** |
+
+Colab's newer Python and PyTorch versions broke the original training notebook. My [fixed copy](training/habibi_wake_word.ipynb) patches the audio library, pins a data package, and replaces a pronunciation model that no longer downloads. After trying "Habibi" on the device I went back to the built-in "hey Jarvis", and one setting switches between them.
+
+## Software engineering
+
+**Threads.** Kivy owns the main thread. The voice loop runs on a second thread with its own asyncio event loop, and moves blocking work such as recording and web requests onto worker threads. Updates to the screen are handed back to the main thread, so a slow request never freezes the display.
+
+**Safe storage.** The screen and voice can both change the to-do list. Changes made through Nova's functions take a lock, and every save writes a temporary file and then swaps it in, so losing power mid-save doesn't leave half a file.
+
+**Music without race conditions.** Skipping songs quickly could leave two players running. Each play request gets a generation number, and a player that finds it's out of date stops itself. Nova controls mpv through a Unix socket, and drops the music from 35% to 8% volume while it listens or talks.
+
+**Coding jobs with guardrails.** A misheard request could change real code, so:
+
+- Nova reads the job back, and the code won't start it without a confirmation within 60 seconds.
+- Repo names are matched loosely, so a misheard name becomes "did you mean…?"
+- Claude Code gets a short list of allowed commands. It can edit and commit but not push.
+- Nova pushes the result itself, never by force.
+
+**Recovery.** `nova.sh` restarts Nova 5 seconds after a crash, uses a file lock so only one copy runs, and waits for Wi-Fi at boot. If OpenAI closes the connection, Nova opens a new one.
+
+[How it works](docs/architecture.md) goes file by file and shows how to add a function.
+
+## Electronics
+
+```mermaid
+flowchart LR
+    wall["USB-C charger<br>5 V, 3 A"] --> pi["Raspberry Pi 4B"]
+    mic["Wireless mic receiver"] -->|USB| pi
+    pi -->|"micro-HDMI: picture and sound"| screen["Round touchscreen<br>with built-in amplifier"]
+    pi <-->|"USB: power and touch"| screen
+    screen -->|"4-pin plug: + − − +"| spk["Two speakers"]
+```
+
+The screen board has its own amplifier, so sound shares the HDMI cable with the picture. That removed a separate amp board and all the GPIO wiring.
+
+The speaker port's pins run + − − +, so the second speaker's wires go on in the opposite order from the first. If one is reversed, its cone moves in while the other moves out, and the low notes partly cancel.
+
+I first planned to use two 18650 cells. In series they give 7.4 to 8.4 V, which would destroy a Pi that expects 5 V, so they need a step-down converter and a separate charger. For something that stays on a desk, wall power was the better trade.
+
+<p align="center">
+  <img src="docs/images/bench-wiring.jpg" width="440" alt="The Pi sitting on the back of the round screen, with USB cables and two round speakers connected by thin colored wires">
+</p>
+
+*Testing the electronics on a desk before they go in the shell.*
+
+[Hardware and wiring](docs/hardware.md) has the parts list, pinout, dimensions, and a test for each part.
+
+## Enclosure
+
+**Screen angle.** My first design held the screen upright, which makes you tilt your head up to read it on a desk. A relaxed gaze falls about 10 to 15° below horizontal, so I tilted the screen 12.5°, the middle of that range.
+
+![CAD views of the shell before and after tilting the screen](docs/images/design-screen-angle.jpg)
+
+*Before and after the tilt.*
+
+**Fitting a flat screen to a sphere.** Slicing a sphere of radius $R$ at a distance $d$ from its center leaves a flat circle of radius $a$. For a face that matches the 150 mm glass on a 200 mm sphere:
+
+```math
+d = \sqrt{R^2 - a^2} = \sqrt{100^2 - 75^2} \approx 66.1\ \text{mm}
+```
+
+**Speaker mounts.** With shallow mounts, the whole shell buzzed when sound played. Deeper ones give each speaker more air and pass less vibration into the shell.
+
+**Assembly.** The speakers now sit behind grilles on the sides, and the screen is the lid. It fastens to crossbars with four M4 screws on a 75 × 75 mm square, so the shell can print in one piece and still open.
+
+![The current shell in CAD, see-through and cut away](docs/images/shell-current.jpg)
+
+*The current model, see-through and cut in half.*
+
+## The interface
+
+<p align="center">
+  <img src="docs/images/ui-mockup.jpg" width="250" alt="The first mockup, with a pixel clock and four blank circles">
+  <img src="docs/images/first-prototype.jpg" width="313" alt="An early version running on the round display">
+  <img src="docs/images/home.png" width="250" alt="The current home screen">
+</p>
+
+*From left: my mockup in Canva, an early version on the real screen, and the home screen today.*
+
+A round display has no corners, so the layout uses the circle itself as the coordinate system. Every element has a position $(d_x, d_y)$ and size in units of the screen radius $r$, and its center lands at:
+
+```math
+x = c_x + d_x\,r \qquad y = c_y + d_y\,r
+```
+
+Nothing is tied to 1080 pixels, so the same code works in a small test window. The display packs those pixels into 127.6 mm, about 215 per inch.
+
+The clock sits on a light card because the circuit-board drawing made text hard to read. A pulsing ring, redrawn 30 times a second, shows what Nova is doing from across the room: blue for listening, orange for thinking, and green for talking.
+
+<p align="center">
+  <img src="docs/images/voice-states.png" width="760" alt="Three home screens with a blue ring while listening, an orange ring while thinking and a green ring while speaking">
+</p>
+
+## Problems I ran into
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| Nova kept answering itself | It listened after every answer, and its mic heard its own speakers | Listen again only after asking a question, and check each reply for echo |
+| One tap counted as two | The touchscreen reports each touch as both a touch and a mouse click | Ignore the mouse copy while a finger is down |
+| It missed my voice | The speech threshold was 500, but my voice peaked near 470 | Wrote a live level meter and set the threshold from measurements |
+| The wake word library wouldn't install | It needs `tflite-runtime`, which has no build for Python 3.13 | Skip that dependency and run the ONNX versions of the models |
+| Nova said music was playing, but it was silent | It answered before checking that the song had loaded | Load the first song before answering, and report errors |
+| Lists wouldn't scroll | Dragging was unreliable on this touchscreen | Replaced scrolling with pages |
+| The shell buzzed | Shallow speaker mounts passed vibration into it | Deepened the mounts |
+
+I also lost my original CAD files partway through, so the current shell is a rebuild with a simpler flat front.
+
+The [design notes](docs/design.md) explain more of the choices.
 
 ## Status
 
@@ -34,15 +262,7 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 | Custom "Habibi" wake word | Trained and included, off by default |
 | Printed shell and final assembly | In progress |
 
-## Hardware
-
-- Raspberry Pi 4B on a 5 V, 3 A USB-C wall charger
-- Waveshare 5" round touchscreen, 1080 × 1080
-- Two small speakers, driven by the screen's built-in amplifier
-- Wireless microphone with a USB receiver
-- 3D-printed spherical shell, modeled in SolidWorks
-
-Everything plugs in. The only soldering is the two speakers onto one 4-pin plug. See [Hardware and wiring](docs/hardware.md).
+**Next:** print the shell, put it together, and test the sound, mic and heat with it closed. After that I'll add the final CAD files and photos here.
 
 ## Quick start
 
