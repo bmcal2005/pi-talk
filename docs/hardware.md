@@ -8,14 +8,14 @@ Build and test everything on a desk first, then move it into the shell.
 | --- | --- | --- |
 | Computer | Raspberry Pi 4B with a microSD card | Everything below |
 | Screen | [Waveshare 5" round HDMI touchscreen](https://www.waveshare.com/5inch-1080x1080-lcd.htm), 1080 × 1080 | Pi micro-HDMI and Pi USB |
-| Speakers | Two small round speakers, about 55 mm across | The screen's 4-pin speaker port |
+| Speakers | Two round 8 Ω, 2 W speakers, about 55 mm across | The screen's 4-pin speaker port |
 | Speaker plug | 4-pin plug with wires, 1.25 mm pitch | Soldered to the speakers |
 | Microphone | Wireless mic with a USB receiver | Any Pi USB port |
 | Power | USB-C charger, 5 V and 3 A | Pi USB-C port |
 | Cables | HDMI to micro-HDMI, and USB-A to USB-C | Screen to Pi |
 | Shell | 3D printed | |
 
-Waveshare recommends 8 Ω, 2 W speakers for this screen.
+8 Ω, 2 W is what Waveshare recommends for this screen.
 
 ## Wiring
 
@@ -60,7 +60,7 @@ Unplug the screen before you solder. Cover each joint separately with heat shrin
 
 ### Why not batteries?
 
-The original plan was two 18650 cells and a buck converter. Nova now runs from the wall, like an Alexa. If you try batteries anyway, never connect them straight to the Pi: two cells in series give 7.4 to 8.4 V, and the Pi takes 5 V.
+The original plan was two 18650 cells and a buck converter, which I estimate would last 2 to 3.5 hours per charge. Nova now runs from the wall, like an Alexa. If you try batteries anyway, never connect them straight to the Pi: two cells in series give 7.4 to 8.4 V, and the Pi takes 5 V.
 
 ## Test each part
 
