@@ -41,13 +41,13 @@ These are the needs that shaped the design, and how far each one has been proven
 
 | Need | Design value | Evidence so far |
 | --- | --- | --- |
-| Readable from a desk without tilting your head up | Screen tilted 12.5°, inside the 10 to 15° resting gaze range | Modeled in CAD |
+| Readable from a desk without tilting your head up | Screen tilted 12.5°, inside the 10 to 15° resting gaze range | Calculated: 16° off my line of sight, down from 29° upright |
 | Holds the Ø 150 mm screen | Ø 200 mm sphere, cut 66.1 mm from its center | Calculated |
 | Tells speech from room noise | Threshold of 170, between a quiet room near 100 and speech at 200 to 470 | Measured on the Pi |
 | Wakes without sending audio to the internet | Wake word network runs on the Pi | Working on the Pi |
 | Never answers itself | Drop a reply if 80% of its words match Nova's last sentence | Works on sample text; Pi test to come |
 | Recovers without help | Restart 5 seconds after a crash, start on boot | Start on boot confirmed on the Pi |
-| Stays cool in a closed shell | Below 80 °C, where a Pi 4 starts to slow down | Not tested yet |
+| Stays cool in a closed shell | Below 80 °C, where a Pi 4 starts to slow down | Estimated: air in a sealed shell gets about 29 °C warmer than the room under full load. Not tested yet |
 
 ## System design
 
@@ -193,7 +193,17 @@ The screen board has its own amplifier, so sound shares the HDMI cable with the 
 
 The speaker port's pins run + − − +, so the second speaker's wires go on in the opposite order from the first. If one is reversed, its cone moves in while the other moves out, and the low notes partly cancel.
 
-I first planned to use two 18650 cells. In series they give 7.4 to 8.4 V, which would destroy a Pi that expects 5 V, so they need a step-down converter and a separate charger. For something that stays on a desk, wall power was the better trade.
+Volume is a power limit too. The screen and its amplifier run from one of the Pi's USB ports, and all four ports share 1.2 A. I scale Nova's voice to 30%, and power goes with the square of that:
+
+| | Voice at 100% | Voice at 30% |
+| --- | --- | --- |
+| Two 8 Ω, 2 W speakers | 4 W | 0.36 W |
+| Drawn by the amplifier, assuming 85% efficiency | 4.7 W | 0.4 W |
+| USB current with the 2 W screen | 1.34 A, over the limit | 0.48 A |
+
+These are calculated for a full-scale signal, not measured.
+
+I first planned to use two 18650 cells. In series they give 7.4 to 8.4 V, which would destroy a Pi that expects 5 V, so they need a step-down converter and a separate charger. By my estimate, a charge would last only 2 to 3.5 hours. For something that stays on a desk, wall power was the better trade.
 
 <p align="center">
   <img src="docs/images/bench-wiring.jpg" width="440" alt="The Pi sitting on the back of the round screen, with USB cables and two round speakers connected by thin colored wires">
@@ -220,6 +230,8 @@ d = \sqrt{R^2 - a^2} = \sqrt{100^2 - 75^2} \approx 66.1\ \text{mm}
 **Speaker mounts.** With shallow mounts, the whole shell buzzed when sound played. Deeper ones give each speaker more air and pass less vibration into the shell.
 
 **Assembly.** The speakers now sit behind grilles on the sides, and the screen is the lid. It fastens to crossbars with four M4 screws on a 75 × 75 mm square, so the shell can print in one piece and still open.
+
+**Printing without splitting it.** Printed with the flat face down, the wall starts at an overhang of $\arcsin(66.1/100) \approx 41.4°$ from vertical, just under the usual 45° limit. It passes 45° again near the top, so only the last 29 mm of the dome needs supports.
 
 ![The current shell in CAD, see-through and cut away](docs/images/shell-current.jpg)
 
