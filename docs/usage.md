@@ -1,0 +1,73 @@
+# Using Nova
+
+## Talking to it
+
+1. Say **"hey Jarvis"**, or tap the clock.
+2. Wait for the beep, then ask.
+3. Stop talking. Nova notices about a second of quiet and answers.
+
+You get about 6 seconds to start talking, and up to 15 seconds per question. You can't interrupt an answer yet.
+
+**Replying to Nova.** If Nova's answer ends with a question, you'll hear a short, high blip. Just answer; you have 8 seconds to start, and you don't need the wake word. After any other answer, say "hey Jarvis" again.
+
+### Sounds
+
+| Sound | Meaning |
+| --- | --- |
+| Beep | Nova heard the wake word and is listening |
+| Low beep | It didn't hear a question |
+| Short, high blip | Your turn to reply, no wake word needed |
+| Two rising notes | A Claude Code job finished |
+
+### Ring colors
+
+<p align="center">
+  <img src="images/voice-states.png" width="760" alt="Three home screens side by side with a blue ring while listening, an orange ring while thinking and a green ring while speaking">
+</p>
+
+Blue is listening, orange is thinking or looking something up, and green is talking. There's no ring while Nova waits for the wake word.
+
+## Things to say
+
+You don't need exact phrases.
+
+| For | Try |
+| --- | --- |
+| Conversation | "What do you think about…", "Help me decide…", "Explain…" |
+| Weather | "Do I need a jacket?", "What's the weather in Seattle this weekend?" (3 days at most) |
+| Time | "What time is it?", "What day is it?" |
+| Web search | "Who won last night?", "Look up when the library closes" |
+| To-do | "Add milk to my list", "I finished the lab report", "What's on my list?" |
+| Alarms | "Wake me up at 7 every day", "Set a 10 minute pizza timer", "Cancel my 7 o'clock alarm" |
+| Stocks | "How are my stocks doing?", "Any news on Apple?", "Add Nvidia to my watchlist" |
+| Memory | "Remember that I'm allergic to peanuts", "Forget what I said about peanuts" |
+| Music | "Play Blinding Lights", "Next song", "Turn it down", "What song is this?" |
+| Hatch light | "Turn on my reading light", "Make it dimmer", "Make it red" |
+| Claude Code | "Ask Claude to add a license to my website repo", "What did Claude do?" |
+
+Some details:
+
+- **Memory:** Nova also saves lasting facts and opinions you mention without being asked. It keeps the newest 150. Say "forget everything" to erase them all.
+- **Alarms** repeat daily or ring once, and there can be only one at any given time of day. They need the full app running, because the screen is what rings.
+- **Music** keeps going with similar songs after the one you asked for, and gets quieter while Nova listens and talks.
+- **Claude Code:** Nova reads the job back and waits for you to say yes before starting. One job runs at a time, and it stops after 15 minutes if it isn't done. Unless you [changed the setting](configuration.md#claude-code), the result goes straight to the repo's main branch.
+
+## The touchscreen
+
+Tap a circle to open an app and the X to close it.
+
+| Screen | What you can do |
+| --- | --- |
+| Home | Tap the clock to talk to Nova |
+| Weather | See today and a 3-day forecast |
+| Stocks | Tap a stock for its price range and headlines. `<` and `>` change pages |
+| Alarm | See alarms and timers, and delete them with the red X. Add them by voice |
+| To-do | Tap an item to check it off, and "Clear done" to tidy up. Add items by voice |
+
+A ringing alarm fills the screen. Tap STOP, or it stops by itself after 2 minutes.
+
+<p align="center">
+  <img src="images/music-and-notifications.png" width="560" alt="Two home screens: one with a song name and playback buttons at the top, one with a green notification about a finished Claude Code job">
+</p>
+
+While music plays, the top of the home screen shows the song with previous, pause, next and stop buttons. When a Claude Code job finishes, a green message appears for a minute. Tap it to close it sooner.
