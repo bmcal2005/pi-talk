@@ -41,9 +41,8 @@ REPLY_MS = int(float(os.getenv("NOVA_REPLY_SECONDS", "8")) * 1000)
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
 # or the path to your own trained model file, e.g. models/habibi.onnx
-# Default: your trained "Habibi" model if it's there, otherwise hey_jarvis
-_HABIBI = Path(__file__).parent / "models" / "habibi.onnx"
-WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL") or (str(_HABIBI) if _HABIBI.exists() else "hey_jarvis")
+# Default is "hey jarvis". Your trained Habibi model is kept: NOVA_WAKE_MODEL=models/habibi.onnx turns it on.
+WAKE_MODEL = os.getenv("NOVA_WAKE_MODEL") or "hey_jarvis"
 WAKE_THRESHOLD = float(os.getenv("NOVA_WAKE_THRESHOLD", "0.5"))  # 0 to 1; raise it if Nova wakes up by itself
 
 WAKE_RATE = 16000     # openWakeWord listens at 16 kHz
