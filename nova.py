@@ -23,6 +23,7 @@ from openwakeword.model import Model
 
 import claude_code
 import music
+import replies
 from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
 
@@ -34,6 +35,9 @@ TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking th
 
 # After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
 FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "0")) * 1000)   # off: say the wake word every time
+
+# When Nova's answer ends with a question, it waits this long for your reply without the wake word (0 turns it off)
+REPLY_MS = int(float(os.getenv("NOVA_REPLY_SECONDS", "8")) * 1000)
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
 # or the path to your own trained model file, e.g. models/habibi.onnx
@@ -139,14 +143,14 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                         print("Didn't hear a question.")
                         await asyncio.to_thread(beep, 440)
                         continue
-                    # Keep the conversation going: after each answer, listen for a follow-up
-                    # question for FOLLOW_UP_MS without needing the wake word again.
+                    # Keep the conversation going: if Nova asked something, listen for the reply without
+                    # needing the wake word again. Other answers end here, unless FOLLOW_UP_MS is set.
                     asked_at = None   # when Nova last asked to confirm a Claude job
                     while audio:
                         print("Thinking...")
                         state("thinking")
-                        await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
-                                       on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
+                        said = await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
+                                              on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
                         if claude_code.awaiting_confirmation() and claude_code.pending["at"] != asked_at:
                             # Nova just asked "should I go ahead?": hear the answer without the wake word
                             asked_at = claude_code.pending["at"]
@@ -158,12 +162,18 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                                 claude_code.pending.update(task=None, at=0.0)
                             continue
                         claude_code.pending.update(task=None, at=0.0)   # said no: forget the job
-                        if FOLLOW_UP_MS <= 0:
+                        asked = REPLY_MS > 0 and replies.expects_reply(said)
+                        wait_ms = max(REPLY_MS, FOLLOW_UP_MS) if asked else FOLLOW_UP_MS
+                        if wait_ms <= 0:
                             break
                         await asyncio.to_thread(beep, 1320, 0.08)  # short high blip = still listening
-                        print(f"Any follow-up? (listening for {FOLLOW_UP_MS // 1000} s)")
-                        state("listening")
-                        audio = await asyncio.to_thread(record_until_silence, 200, FOLLOW_UP_MS)
+                        print(f"Your turn. (listening for {wait_ms // 1000} s)")
+                        state("listening", "Your turn...")
+                        audio = await asyncio.to_thread(record_until_silence, 400, wait_ms)
+                        if audio:
+                            state("thinking")
+                            if not await replies.is_real_reply(client, audio, said):
+                                break   # noise or Nova's own voice: back to waiting for the wake word
         except (websockets.exceptions.ConnectionClosed, OSError) as err:
             text = str(err)
             if "insufficient_quota" in text or "credit_balance" in text or "invalid_api_key" in text:

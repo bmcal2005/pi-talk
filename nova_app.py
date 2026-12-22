@@ -259,7 +259,7 @@ class Home(FloatLayout):
             self.reply = ""
         if state == "idle":
             self.status.text = f'Say "{detail}"'
-        elif state in ("error", "thinking") and detail:
+        elif state in ("error", "thinking", "listening") and detail:
             self.status.text = detail   # e.g. "Searching the web..."
         elif state != "speaking":
             self.status.text = STATUS_TEXT.get(state, "")

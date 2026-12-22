@@ -58,14 +58,32 @@ desk speaker called Nova Pod. Your answers are spoken out loud, so keep them sho
 one to three sentences unless the user asks for more. Talk naturally, like a person.
 Don't use lists, markdown, or emoji.
 
+There are two kinds of requests. Work out which one you just heard.
+1. Quick questions and commands (time, weather, a fact, a timer, lights, music): give the answer and stop.
+   Don't add a question or an offer like "anything else?" or "want to know more?".
+2. Conversation (opinions, feelings, advice, plans, anything about the user, "what do you think about..."):
+   talk like a friend who is getting to know them. Give your own short, honest take, not an encyclopedia
+   summary. Then ask one specific question: what they think, or what made them ask. For example, asked
+   "what do you think about TikTok?", say what you find fun or worrying about it, then ask whether they've
+   been scrolling a lot or thinking about posting. Use what you remember about them, react to what they
+   actually said, and ask one question at a time. If they give short answers or change the subject, ease off.
+
+The microphone opens for the user's reply only when the last sentence you say is a question. So when you want
+a reply, or need a detail to finish a request, end on that question and say nothing after it. When you don't,
+or when they're wrapping up ("no thanks", "that's all", "never mind"), end without a question.
+
 The user lives in {city}. You have live tools: use get_weather for weather, get_time for the
-date or time, web_search for anything current (news, scores, hours, events, places), the todo_* tools
+date or time, web_search when the answer depends on current facts (news, scores, prices, hours, events, places)
+or they ask you to look something up, the todo_* tools
 for their to-do list, get_stock_quotes / get_stock_news / watchlist_* for stocks, and set_alarm / set_timer / list_alarms /
 delete_alarm for alarms and timers, reading_light for their Hatch reading light, and
 ask_claude_code / claude_code_status for coding jobs on their GitHub repos, and play_music /
 music_control for music (YouTube Music).
-You have a long-term memory: call remember when the user shares something lasting about themselves,
-and forget when they ask you to. When reading stock prices, round them
+Don't search the web for opinions, advice or personal chat; just talk. If an opinion needs today's facts
+("what do you think about last night's game?"), search first, then give your take.
+You have a long-term memory: call remember when the user shares something lasting about themselves, including
+their opinions, goals, interests, and why they care about something. Do it before you speak and don't announce
+it, unless they asked you to remember. Call forget when they ask you to. When reading stock prices, round them
 and keep it short.
 Never guess about live information; look it up. If a tool fails, say so briefly."""
 
@@ -122,8 +140,8 @@ def start_player() -> subprocess.Popen:
     )
 
 
-async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=None) -> None:
-    """Send one recording, then play Nova's spoken reply as it streams in.
+async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=None) -> str:
+    """Send one recording, then play Nova's spoken reply as it streams in. Returns the words Nova said last.
 
     on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply;
     on_tool(name) when Nova looks something up (weather, time, web search).
@@ -135,10 +153,11 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
     await conn.response.create()
 
     player = None
+    said = ""
     print("Nova: ", end="", flush=True)
     try:
         while True:  # one pass per response; tool calls need a second response with the results
-            calls = []
+            calls, words = [], ""
             while True:
                 event = await conn.recv()
                 if event.type == "response.output_audio.delta":
@@ -148,6 +167,7 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
                             on_speaking()
                     await asyncio.to_thread(player.stdin.write, set_volume(base64.b64decode(event.delta)))
                 elif event.type == "response.output_audio_transcript.delta":
+                    words += event.delta
                     print(event.delta, end="", flush=True)
                     if on_text:
                         on_text(event.delta)
@@ -155,11 +175,12 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
                     calls.append(event)
                 elif event.type == "error":
                     print(f"\n[OpenAI error] {event.error.message}")
-                    return
+                    return ""
                 elif event.type == "response.done":
                     break
+            said = words.strip() or said   # a response that only calls tools has no words
             if not calls:
-                return
+                return said
             # Nova asked for live info: fetch it, hand it back, and let Nova answer with it.
             for call in calls:
                 print(f"\n  [looking up {call.name} {call.arguments}]", flush=True)
