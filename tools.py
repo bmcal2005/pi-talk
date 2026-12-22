@@ -146,8 +146,9 @@ TOOLS = [
     {
         "type": "function",
         "name": "web_search",
-        "description": "Search the internet for anything current or that you aren't sure about: news, sports scores, "
-                       "stock news, store hours, events, recent facts, places nearby.",
+        "description": "Search the internet when the answer depends on current facts: news, sports scores, stock news, "
+                       "store hours, events, places nearby, or a fact you aren't sure about. Not for opinions, "
+                       "advice or personal chat.",
         "parameters": {
             "type": "object",
             "properties": {"query": {"type": "string", "description": "What to search for, in plain words."}},
@@ -196,7 +197,7 @@ TOOLS += [
     _item_tool("delete_alarm", "Cancel alarms or timers.", "which",
                "A time like '7:00', a label, 'timer' for timers, or 'all'."),
     _item_tool("remember", "Save a lasting fact about the user to long-term memory (name, school, likes, routines, "
-               "people in their life, preferences for how you talk). Use it whenever they share something worth "
+               "people in their life, opinions, goals, why they care about something, preferences for how you talk). Use it whenever they share something worth "
                "remembering, or say 'remember...'. Don't save one-off requests.", "fact",
                "The fact, short, in third person, e.g. 'Bhav's favorite team is the Warriors'."),
     _item_tool("forget", "Delete memories that match some words, or 'all' to wipe them.", "fact",

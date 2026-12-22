@@ -328,7 +328,7 @@ def alarms_due() -> list[dict]:
 # ---------------- Memory: things Nova remembers about you ----------------
 
 MEMORY_FILE = DATA / "memory.json"
-MAX_MEMORIES = 60
+MAX_MEMORIES = 150
 
 
 def memories() -> list[dict]:

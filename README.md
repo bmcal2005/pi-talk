@@ -59,8 +59,11 @@ python nova.py
 
 Say "hey Jarvis", wait for the beep, ask your question. A low beep means it didn't hear a question.
 
+When Nova's answer ends with a question, you'll hear a short high blip and can just reply, no wake word needed. After any other answer, say the wake word again.
+
 ### Settings in `.env`
 
+- `NOVA_REPLY_SECONDS=8`: how long Nova waits for your reply after it asks you something. `0` turns this off.
 - `NOVA_WAKE_THRESHOLD=0.5`: raise it (0.6, 0.7) if Nova wakes up on its own; lower it (0.3, 0.4) if it ignores you.
 - `NOVA_WAKE_MODEL=hey_jarvis`: set it to your own model file once you have one, e.g. `NOVA_WAKE_MODEL=models/habibi.onnx`.
 
