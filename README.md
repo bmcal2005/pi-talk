@@ -1,75 +1,91 @@
-This is a smart assistant similar to Alexa but powered by ChatGPT for deeper, more versatile response. It features a touchscreen with select apps (weather, alarm, daily news reader, and reminder/to-do app), can control smart appliances, and responds to voice input when activated by name (Habibi). This project will have a decent intensity of computer code and will be program heavy.
+# Nova Pod (Pi-Talk)
 
-https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing
+A smart speaker I'm building from scratch: a 3D-printed sphere with a round touchscreen, a Raspberry Pi 4 inside, and a voice assistant you can actually have a conversation with. Say "hey Jarvis", ask something, and Nova answers out loud.
 
-## Talk test (first version of the voice loop)
+<p align="center">
+  <img src="docs/images/home.png" width="420" alt="Nova's round home screen: clock, weather, and circles for Weather, Stocks, Alarm and To-do over a colorful circuit-board drawing">
+</p>
 
-`talk.py` lets you talk to Nova from the terminal: press Enter, speak, and Nova answers out loud through the speakers. It uses OpenAI's realtime voice model, which listens, thinks and talks in one connection, and it remembers the conversation until you quit.
+Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to build one end to end: the enclosure, the wiring, the touchscreen interface, the conversation software, and a wake word I trained myself.
 
-### Setup on the Pi (once)
+## What it does
+
+- **Talks.** One OpenAI realtime voice model listens, thinks and speaks over a single connection, so replies start quickly and it remembers what you said earlier in the conversation.
+- **Holds a conversation.** Quick questions get a quick answer. If Nova asks you something back, you can reply without the wake word.
+- **Looks things up.** Weather, web search, stock prices and stock news.
+- **Runs four touchscreen apps.** Weather, Stocks, Alarm (with timers) and To-do. Everything on them also works by voice.
+- **Remembers you.** Facts you tell it are saved on the Pi and used in later conversations.
+- **Controls things.** YouTube Music, a Hatch bedside light, and Claude Code jobs on your GitHub repos.
+
+<p align="center">
+  <img src="docs/images/app-pages.png" width="760" alt="Six app pages: weather, stock list, stock detail, to-do list, alarms, and a ringing alarm with a STOP button">
+</p>
+
+*Screenshots are from the real app running with sample data.*
+
+## Status
+
+| Part | State |
+| --- | --- |
+| Voice, wake word, touchscreen apps | Working on the Pi |
+| Memory, Hatch light, Claude Code jobs, start on boot | Working on the Pi |
+| YouTube Music | Built; sound on the Pi still to be confirmed |
+| Replying to Nova's questions without the wake word | Built; still to be tested on the Pi |
+| Custom "Habibi" wake word | Trained and included, off by default |
+| Printed shell and final assembly | In progress |
+
+## Hardware
+
+- Raspberry Pi 4B on a 5 V, 3 A USB-C wall charger
+- Waveshare 5" round touchscreen, 1080 × 1080
+- Two small speakers, driven by the screen's built-in amplifier
+- Wireless microphone with a USB receiver
+- 3D-printed spherical shell, modeled in SolidWorks
+
+Everything plugs in. The only soldering is the two speakers onto one 4-pin plug. See [Hardware and wiring](docs/hardware.md).
+
+## Quick start
+
+You need the hardware above, Raspberry Pi OS (64-bit, with desktop), and an [OpenAI API key](https://platform.openai.com/api-keys) with some credit. A ChatGPT subscription doesn't include API access.
 
 ```bash
-sudo apt install -y git python3-venv
-git clone -b voice-loop https://github.com/bmcal2005/pi-talk ~/pi-talk
-cd ~/pi-talk
+sudo apt update && sudo apt install -y git python3-venv alsa-utils
+git clone https://github.com/bmcal2005/pi-talk ~/nova
+cd ~/nova
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
-nano .env        # paste your OpenAI API key after OPENAI_API_KEY=, then Ctrl+O, Enter, Ctrl+X
-```
-
-You need an OpenAI **API** key from platform.openai.com with some credit on it. A ChatGPT subscription doesn't include API access. Never commit `.env`; `.gitignore` already keeps it out of git.
-
-### Run it
-
-```bash
-cd ~/pi-talk
-source .venv/bin/activate
-python talk.py
-```
-
-### If something's off
-
-- **"Didn't hear anything" or it never stops listening:** run `python mic_levels.py`, note the number when you're quiet and when you talk, and set `NOVA_SILENCE_RMS` in `.env` to a number in between.
-- **Mic not found:** run `arecord -l` and set `NOVA_MIC=plughw:<card>,0` in `.env`.
-- **No sound:** set the Pi's audio output to HDMI (right-click the speaker icon in the top bar).
-
-## Hands-free with a wake word
-
-`nova.py` listens for a wake word, beeps, then takes your question. Until your own "Habibi" model is trained, the wake word is **"hey Jarvis"**.
-
-### Extra setup (once)
-
-```bash
-cd ~/nova
-source .venv/bin/activate
-git pull
-pip install -r requirements.txt
 pip install --no-deps openwakeword==0.6.0
+cp .env.example .env
+nano .env                # paste your OpenAI key and set NOVA_CITY and NOVA_MIC
+./nova.sh start
 ```
 
-`--no-deps` matters: openWakeWord asks for `tflite-runtime`, which doesn't exist for Python 3.13 on the Pi. Nova uses its ONNX models instead, which `onnxruntime` runs.
+The [setup guide](docs/setup.md) goes through each step with a test after it, including how to find the right `NOVA_MIC` value.
 
-### Run it
+## Documentation
 
-```bash
-python nova.py
-```
+| Guide | What's in it |
+| --- | --- |
+| [Hardware and wiring](docs/hardware.md) | Parts, connections, speaker pinout, shell and assembly |
+| [Setup](docs/setup.md) | From a blank SD card to Nova starting on boot, plus the optional features |
+| [Using Nova](docs/usage.md) | What to say, what the sounds and ring colors mean, the touchscreen |
+| [Settings](docs/configuration.md) | Every option in `.env` |
+| [Wake word](docs/wake-word.md) | Switching to "Habibi", or training your own |
+| [How it works](docs/architecture.md) | The code, one voice turn step by step, and how to add a skill |
+| [Design notes](docs/design.md) | Why the shell and software ended up this way |
+| [Troubleshooting](docs/troubleshooting.md) | Fixes for problems that came up during the build |
 
-Say "hey Jarvis", wait for the beep, ask your question. A low beep means it didn't hear a question.
+## Privacy
 
-When Nova's answer ends with a question, you'll hear a short high blip and can just reply, no wake word needed. After any other answer, say the wake word again.
+The wake word is detected on the Pi, and audio from before it isn't sent anywhere. After the wake word, your recording goes to OpenAI, along with the facts Nova has saved about you. If Nova is waiting for your reply to a question, that recording goes to OpenAI too.
 
-### Settings in `.env`
+Your to-do list, alarms, watchlist and memories are stored in `data/` on the Pi. Your keys and logins stay in `.env`. Git ignores both.
 
-- `NOVA_REPLY_SECONDS=8`: how long Nova waits for your reply after it asks you something. `0` turns this off.
-- `NOVA_WAKE_THRESHOLD=0.5`: raise it (0.6, 0.7) if Nova wakes up on its own; lower it (0.3, 0.4) if it ignores you.
-- `NOVA_WAKE_MODEL=hey_jarvis`: set it to your own model file once you have one, e.g. `NOVA_WAKE_MODEL=models/habibi.onnx`.
+## Credits
 
-### Training "Habibi"
+[openWakeWord](https://github.com/dscripka/openWakeWord) for wake word detection, [Kivy](https://kivy.org) for the interface, [Open-Meteo](https://open-meteo.com) for weather, [ytmusicapi](https://github.com/sigma67/ytmusicapi), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [mpv](https://mpv.io) for music, and [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) for the pixel font ([license](assets/OFL-PressStart2P.txt)).
 
-1. Open openWakeWord's [training notebook in Google Colab](https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb?usp=sharing) (free, runs in your browser, about an hour).
-2. Set the target word to `habibi` and run all the cells. It makes the training clips itself with text-to-speech.
-3. Download the `.onnx` file it produces, rename it `habibi.onnx`, and put it in `~/nova/models/` on the Pi.
-4. In `.env`, set `NOVA_WAKE_MODEL=models/habibi.onnx` and run `python nova.py`.
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,77 @@
+# Settings
+
+Settings live in `.env` in Nova's folder. Edit it with `nano ~/nova/.env`, then run `./nova.sh restart`. Lines that start with `#` are off, so Nova uses the default.
+
+Only `OPENAI_API_KEY` is required. Most people also need to set `NOVA_CITY`, `NOVA_MIC` and `NOVA_SILENCE_RMS`.
+
+## OpenAI
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | none | Your API key |
+| `NOVA_MODEL` | `gpt-realtime-2.1-mini` | The voice model |
+| `NOVA_VOICE` | `marin` | Nova's voice |
+| `NOVA_SEARCH_MODEL` | `gpt-5.4-mini` | The model used for web searches |
+| `NOVA_TRANSCRIBE_MODEL` | `gpt-transcribe` | Checks that a reply given without the wake word is really speech |
+
+## Sound
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `NOVA_MIC` | `plughw:3,0` | The microphone. Replace `3` with your card number from `arecord -l` |
+| `NOVA_SPEAKER` | `default` | Where sound plays |
+| `NOVA_VOLUME` | `0.3` | Voice, beep and alarm volume, from 0 to 1 |
+| `NOVA_SILENCE_RMS` | `500` | Sound louder than this counts as talking. Find yours with `python mic_levels.py` |
+
+## Wake word and listening
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `NOVA_WAKE_MODEL` | `hey_jarvis` | The wake word. Use a built-in name or the path to a model file |
+| `NOVA_WAKE_THRESHOLD` | `0.5` | How sure Nova must be, from 0 to 1. Raise it if Nova wakes by itself; lower it if it ignores you |
+| `NOVA_REPLY_SECONDS` | `8` | How long you have to start replying when Nova asks you something. `0` turns this off |
+| `NOVA_FOLLOW_UP_SECONDS` | `0` | Keep listening this long after *every* answer. Off by default because Nova's mic can pick up its own voice |
+
+## Location and screen
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `NOVA_CITY` | set in `tools.py` | Your town, like `Austin, Texas`. Used for weather and local searches |
+| `NOVA_FULLSCREEN` | `1` | `0` runs the app in a window, for testing on another computer |
+
+## Music
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `NOVA_MUSIC_VOLUME` | `35` | Starting volume, from 0 to 100 |
+| `NOVA_MUSIC_AO` | `alsa` | mpv's audio output. Try `auto` if music is silent but Nova's voice works |
+
+## Hatch light
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `HATCH_EMAIL` | none | Your Hatch app email |
+| `HATCH_PASSWORD` | none | Your Hatch app password |
+| `HATCH_DEVICE` | first light found | Which Hatch to use, by its name in the app |
+
+## Claude Code
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `NOVA_CODE_DIR` | `~/code` | Where repos are kept |
+| `NOVA_CODE_REPO` | none | The repo to use when you don't name one |
+| `NOVA_CODE_DIRECT_REPOS` | `*` | Which repos get pushed **straight to main**. `*` is all of them, an empty value is none, or list names separated by commas. The rest get a new `nova/...` branch |
+| `NOVA_CLAUDE_MINUTES` | `15` | Stop a job after this many minutes |
+
+## Files Nova writes
+
+Git ignores all of these.
+
+| File | Contents |
+| --- | --- |
+| `data/todo.json` | To-do list |
+| `data/alarms.json` | Alarms and running timers |
+| `data/watchlist.json` | Watchlist, and how often you ask about each stock |
+| `data/memory.json` | What Nova remembers about you |
+| `data/claude_jobs.json` | The last 20 Claude Code jobs |
+| `nova.log` | Everything Nova prints, **including what it says and what you reply** |
