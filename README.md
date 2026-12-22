@@ -19,7 +19,7 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 | Interface | Multithreaded Kivy app on a 5" round touchscreen, 1080 × 1080 |
 | Enclosure | Ø 200 mm sphere, 12.5° screen tilt, modeled in SolidWorks |
 
-**Contents:** [What it does](#what-it-does) · [System design](#system-design) · [Voice pipeline](#voice-pipeline) · [Wake word model](#wake-word-model) · [Software engineering](#software-engineering) · [Electronics](#electronics) · [Enclosure](#enclosure) · [The interface](#the-interface) · [Problems I ran into](#problems-i-ran-into) · [Status](#status) · [Quick start](#quick-start) · [Documentation](#documentation)
+**Contents:** [What it does](#what-it-does) · [Requirements](#requirements) · [System design](#system-design) · [Voice pipeline](#voice-pipeline) · [Wake word model](#wake-word-model) · [Software engineering](#software-engineering) · [Electronics](#electronics) · [Enclosure](#enclosure) · [The interface](#the-interface) · [Problems I ran into](#problems-i-ran-into) · [Status](#status) · [Test plan](#test-plan) · [Quick start](#quick-start) · [Documentation](#documentation)
 
 ## What it does
 
@@ -34,6 +34,20 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 </p>
 
 *Screenshots are from the real app running with sample data.*
+
+## Requirements
+
+These are the needs that shaped the design, and how far each one has been proven.
+
+| Need | Design value | Evidence so far |
+| --- | --- | --- |
+| Readable from a desk without tilting your head up | Screen tilted 12.5°, inside the 10 to 15° resting gaze range | Modeled in CAD |
+| Holds the Ø 150 mm screen | Ø 200 mm sphere, cut 66.1 mm from its center | Calculated |
+| Tells speech from room noise | Threshold of 170, between a quiet room near 100 and speech at 200 to 470 | Measured on the Pi |
+| Wakes without sending audio to the internet | Wake word network runs on the Pi | Working on the Pi |
+| Never answers itself | Drop a reply if 80% of its words match Nova's last sentence | Works on sample text; Pi test to come |
+| Recovers without help | Restart 5 seconds after a crash, start on boot | Start on boot confirmed on the Pi |
+| Stays cool in a closed shell | Below 80 °C, where a Pi 4 starts to slow down | Not tested yet |
 
 ## System design
 
@@ -262,7 +276,20 @@ The [design notes](docs/design.md) explain more of the choices.
 | Custom "Habibi" wake word | Trained and included, off by default |
 | Printed shell and final assembly | In progress |
 
-**Next:** print the shell, put it together, and test the sound, mic and heat with it closed. After that I'll add the final CAD files and photos here.
+## Test plan
+
+Everything so far was tested on a desk. Once the shell is printed, these tests decide whether the design works as a finished product.
+
+| Test | How | Pass |
+| --- | --- | --- |
+| Heat | Run conversation and music for 30 minutes with the shell closed, logging `vcgencmd measure_temp` | Stays below 80 °C |
+| Power | Check `vcgencmd get_throttled` after the heat test | `0x0` |
+| Vibration | Play low notes at normal volume, with the shell open and closed | No buzz |
+| Wake word | Say it 20 times each from 1, 2 and 3 m | At least 18 of 20 at each distance |
+| False wakes | Leave it on for an evening of normal talking | No more than one |
+| Echo rejection | Let Nova ask 20 questions and stay silent | It never answers itself |
+
+After that I'll add the results, the final CAD files, and photos of the build.
 
 ## Quick start
 
