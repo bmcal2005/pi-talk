@@ -61,10 +61,8 @@ I lost the original SolidWorks files and rebuilt the shell. The new version keep
 | Wall power | Batteries needed extra parts and charging, for something that stays in one place |
 | Speakers on the screen board | It already has an amplifier, so there's no separate board or GPIO wiring |
 
-## Next
+## Status
 
-- Print the shell and put it together
-- Test the speakers, mic and heat with the shell closed
-- Add the final CAD files and photos to this repo
+Nova is finished: the shell is printed and everything is assembled inside it. The final CAD files and build photos aren't in this repo yet.
 
 The full write-up, with hand calculations and figures, is in the [Pi-Talk design document](https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing).

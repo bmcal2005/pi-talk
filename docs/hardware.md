@@ -83,7 +83,7 @@ If the picture is wrong, follow the Raspberry Pi section of the [Waveshare wiki]
   <img src="images/shell-current.jpg" width="640" alt="Two CAD views of the shell: a see-through view showing the tilted screen and speaker grilles, and a cutaway showing the inside">
 </p>
 
-*The current SolidWorks model, before printing.*
+*The SolidWorks model of the shell.*
 
 It's a 200 mm sphere on a round base. The front is cut flat and tilted 12.5° so the screen faces up toward you. The speakers sit behind slotted grilles on both sides. The [design notes](design.md) explain why.
 
@@ -102,12 +102,9 @@ The [`hardware/`](../hardware) folder has stand-in models of the screen and spea
 
 ### Printing
 
-My plan is one piece, printed with the flat screen face down. The walls lean out from there without much overhang, and tree supports hold up the back of the dome. The print is about 200 mm wide, so check your printer's bed.
+The shell prints in one piece with the flat screen face down. The walls lean out from there without much overhang, and tree supports hold up the back of the dome. The print is about 200 mm wide, so check your printer's bed.
 
 ### Assembly
-
-> [!NOTE]
-> This is the planned order. I'll update it, with photos, once the printed shell is together.
 
 1. Run every test above one more time.
 2. Fix the speakers in place behind the side grilles.

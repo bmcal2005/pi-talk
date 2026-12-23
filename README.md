@@ -1,6 +1,6 @@
 # Nova Pod (Pi-Talk)
 
-Nova Pod is a smart speaker I'm designing and building from scratch. It's a 200 mm 3D-printed sphere with a round touchscreen on the front, two speakers in the sides, and a Raspberry Pi 4 inside. Say "hey Jarvis" and you can ask it for the weather, have it wake you up, play a song, talk through a decision, or send a coding job to one of your GitHub repos.
+Nova Pod is a smart speaker I designed and built from scratch. It's a 200 mm 3D-printed sphere with a round touchscreen on the front, two speakers in the sides, and a Raspberry Pi 4 inside. Say "hey Jarvis" and you can ask it for the weather, have it wake you up, play a song, talk through a decision, or send a coding job to one of your GitHub repos.
 
 <p align="center">
   <img src="docs/images/home.png" width="420" alt="Nova's round home screen: clock, weather, and circles for Weather, Stocks, Alarm and To-do over a colorful circuit-board drawing">
@@ -41,15 +41,15 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 
 These are the needs that shaped the design, and how far each one has been proven.
 
-| Need | Design value | Evidence so far |
+| Need | Design value | Evidence |
 | --- | --- | --- |
 | Readable from a desk without tilting your head up | Screen tilted 12.5°, inside the 10 to 15° resting gaze range | Calculated: 16° off my line of sight, down from 29° upright |
 | Holds the Ø 150 mm screen | Ø 200 mm sphere, cut 66.1 mm from its center | Calculated |
 | Tells speech from room noise | Threshold of 170, between a quiet room near 100 and speech at 200 to 470 | Measured on the Pi |
 | Wakes without sending audio to the internet | Wake word network runs on the Pi | Working on the Pi |
-| Never answers itself | Drop a reply if 80% of its words match Nova's last sentence | Works on sample text; Pi test to come |
+| Never answers itself | Drop a reply if 80% of its words match Nova's last sentence | Works on sample text |
 | Recovers without help | Restart 5 seconds after a crash, start on boot | Start on boot confirmed on the Pi |
-| Stays cool in a closed shell | Below 80 °C, where a Pi 4 starts to slow down | Estimated: air in a sealed shell gets about 29 °C warmer than the room under full load. Not tested yet |
+| Stays cool in a closed shell | Below 80 °C, where a Pi 4 starts to slow down | Estimated: air in a sealed shell gets about 29 °C warmer than the room under full load |
 
 ## System design
 
@@ -285,14 +285,14 @@ The [design notes](docs/design.md) explain more of the choices.
 | --- | --- |
 | Voice, wake word, touchscreen apps | Working on the Pi |
 | Memory, Hatch light, Claude Code jobs, start on boot | Working on the Pi |
-| YouTube Music | Built; sound on the Pi still to be confirmed |
-| Replying to Nova's questions without the wake word | Built; still to be tested on the Pi |
+| YouTube Music | Done |
+| Replying to Nova's questions without the wake word | Done |
 | Custom "Habibi" wake word | Trained and included, off by default |
-| Printed shell and final assembly | In progress |
+| Printed shell and final assembly | Done |
 
 ## Test plan
 
-Everything so far was tested on a desk. Once the shell is printed, these tests decide whether the design works as a finished product.
+These are the tests I set for the finished build. The measured results aren't posted here yet.
 
 | Test | How | Pass |
 | --- | --- | --- |
@@ -302,8 +302,6 @@ Everything so far was tested on a desk. Once the shell is printed, these tests d
 | Wake word | Say it 20 times each from 1, 2 and 3 m | At least 18 of 20 at each distance |
 | False wakes | Leave it on for an evening of normal talking | No more than one |
 | Echo rejection | Let Nova ask 20 questions and stay silent | It never answers itself |
-
-After that I'll add the results, the final CAD files, and photos of the build.
 
 ## Quick start
 
