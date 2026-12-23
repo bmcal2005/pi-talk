@@ -19,6 +19,8 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 | Interface | Multithreaded Kivy app on a 5" round touchscreen, 1080 × 1080 |
 | Enclosure | Ø 200 mm sphere, 12.5° screen tilt, modeled in SolidWorks |
 
+**Full write-up:** the [Pi-Talk design document](https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing) has the hand calculations, CAD, wiring and problems I solved.
+
 **Contents:** [What it does](#what-it-does) · [Requirements](#requirements) · [System design](#system-design) · [Voice pipeline](#voice-pipeline) · [Wake word model](#wake-word-model) · [Software engineering](#software-engineering) · [Electronics](#electronics) · [Enclosure](#enclosure) · [The interface](#the-interface) · [Problems I ran into](#problems-i-ran-into) · [Status](#status) · [Test plan](#test-plan) · [Quick start](#quick-start) · [Documentation](#documentation)
 
 ## What it does
@@ -326,6 +328,7 @@ The [setup guide](docs/setup.md) goes through each step with a test after it, in
 
 | Guide | What's in it |
 | --- | --- |
+| [Full design document](https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing) | Hand calculations, CAD, wiring, voice pipeline, problems and tests, in one Google Doc |
 | [Hardware and wiring](docs/hardware.md) | Parts, connections, speaker pinout, shell and assembly |
 | [Setup](docs/setup.md) | From a blank SD card to Nova starting on boot, plus the optional features |
 | [Using Nova](docs/usage.md) | What to say, what the sounds and ring colors mean, the touchscreen |

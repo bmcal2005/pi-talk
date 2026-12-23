@@ -67,4 +67,4 @@ I lost the original SolidWorks files and rebuilt the shell. The new version keep
 - Test the speakers, mic and heat with the shell closed
 - Add the final CAD files and photos to this repo
 
-My original project notes are in [this Google Doc](https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing). Where they differ from these pages, these pages are newer.
+The full write-up, with hand calculations and figures, is in the [Pi-Talk design document](https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing).
