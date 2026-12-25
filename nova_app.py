@@ -34,6 +34,12 @@ os.environ.setdefault("KIVY_LOG_MODE", "PYTHON")
 from kivy.config import Config  # noqa: E402  (Kivy must be configured before other imports)
 
 FULLSCREEN = os.getenv("NOVA_FULLSCREEN", "1") == "1"   # set NOVA_FULLSCREEN=0 to test in a window
+# Degrees to turn the picture clockwise, to match how the screen is mounted in the shell. Touch turns with it.
+ROTATION = os.getenv("NOVA_ROTATION", "270" if FULLSCREEN else "0").strip()
+if ROTATION not in ("0", "90", "180", "270"):
+    print(f"NOVA_ROTATION must be 0, 90, 180 or 270, not {ROTATION!r}. Using 0.")
+    ROTATION = "0"
+Config.set("graphics", "rotation", str(-int(ROTATION) % 360))   # Kivy counts counter-clockwise
 Config.set("graphics", "width", "1080")
 Config.set("graphics", "height", "1080")
 Config.set("graphics", "fullscreen", "auto" if FULLSCREEN else "0")
