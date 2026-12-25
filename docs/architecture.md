@@ -24,7 +24,7 @@ flowchart TB
 ## One voice turn
 
 1. **Wait.** `nova.py` reads the mic at 16 kHz and checks every 80 ms for the wake word. This all happens on the Pi.
-2. **Record.** After a beep, `talk.py` records at 24 kHz until 1.2 seconds of quiet. It skips the first 400 ms so the beep isn't mistaken for you.
+2. **Record.** After a beep, `talk.py` records at 24 kHz until you go quiet: 1.2 seconds for a short question, rising to 2.5 after a longer one. It skips the first 400 ms so the beep isn't mistaken for you.
 3. **Send.** The recording goes to OpenAI over a connection that stays open. One model does the listening, thinking and speaking, so there are no separate speech-to-text and text-to-speech steps.
 4. **Use tools.** If the model needs something, such as the weather, it names a function and its inputs. `run_tool` in `tools.py` runs it on the Pi and sends back the result. This can repeat.
 5. **Speak.** Audio plays as it arrives, and the words appear on the screen.
