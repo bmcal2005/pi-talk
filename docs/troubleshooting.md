@@ -15,6 +15,7 @@ Press Ctrl+C to stop watching. Before running any `python` command below, stop N
 | --- | --- |
 | "The microphone stopped sending audio" | The mic isn't at the address in `NOVA_MIC`. Run `arecord -l` and use that card number. It can change if you move USB plugs. Also check that the wireless mic is on and charged |
 | Low beep, or "Didn't hear a question" | Your voice is below the talking level. Run `python mic_levels.py` and lower `NOVA_SILENCE_RMS` |
+| Nova cuts you off | Look at the "Listened for" lines in `./nova.sh log`, which say why it stopped. If it was quiet, raise `NOVA_PAUSE_SECONDS`, or lower `NOVA_SILENCE_RMS` if your voice is close to it. If it was the limit, raise `NOVA_MAX_TALK_SECONDS` |
 | Nova keeps listening after you stop | The room is louder than the talking level. Raise `NOVA_SILENCE_RMS` |
 | It ignores the wake word | Lower `NOVA_WAKE_THRESHOLD` to 0.35. Tap the clock to check that everything else works |
 | It wakes up by itself | Raise `NOVA_WAKE_THRESHOLD` to 0.65 |

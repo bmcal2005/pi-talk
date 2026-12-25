@@ -23,6 +23,8 @@ Only `OPENAI_API_KEY` is required. Most people also need to set `NOVA_CITY`, `NO
 | `NOVA_SPEAKER` | `default` | Where sound plays |
 | `NOVA_VOLUME` | `0.3` | Voice, beep and alarm volume, from 0 to 1 |
 | `NOVA_SILENCE_RMS` | `500` | Sound louder than this counts as talking. Find yours with `python mic_levels.py` |
+| `NOVA_PAUSE_SECONDS` | `2.5` | How long you can stop to think once you've been talking for a while. Short questions always end after 1.2 seconds of quiet |
+| `NOVA_MAX_TALK_SECONDS` | `60` | The longest you can talk in one go |
 
 ## Wake word and listening
 

@@ -82,7 +82,7 @@ stateDiagram-v2
     [*] --> Waiting
     Waiting --> Listening: wake word or tap
     Listening --> Waiting: 6 s with no speech
-    Listening --> Thinking: 1.2 s of quiet
+    Listening --> Thinking: 1.2 to 2.5 s of quiet
     Thinking --> Thinking: run a function
     Thinking --> Speaking: first audio arrives
     Speaking --> Waiting: answer is a statement
@@ -99,12 +99,13 @@ Audio is captured in 100 ms blocks at 24 kHz, 16-bit, mono. Each block has $N = 
 \text{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} x_i^2}
 ```
 
-A block louder than the threshold counts as speech. Three rules turn that into a clean recording:
+A block louder than the threshold counts as speech. Four rules turn that into a clean recording:
 
 | Rule | Value | Why |
 | --- | --- | --- |
 | Speech needed to start | 300 ms in total | A click or cough doesn't count as a question |
-| Quiet needed to stop | 1.2 s | Leaves room for a pause in the middle of a sentence |
+| Quiet needed to stop | 1.2 s, rising to 2.5 s after 5 s of speech | Quick questions stay quick, and long ones leave room to think |
+| Steady noise needed to stop | 3 s | A fan louder than the threshold can't keep Nova listening |
 | Start of recording ignored | 400 ms | Skips Nova's own beep |
 
 I set the threshold by measuring my mic. The room sat near 100 and my voice reached 200 to 470, so mine is 170.

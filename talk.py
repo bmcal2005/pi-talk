@@ -52,8 +52,13 @@ def set_volume(pcm: bytes, volume: float = None) -> bytes:
 RATE = 24000          # the realtime API wants 24 kHz, 16-bit, mono audio
 CHUNK_MS = 100
 CHUNK_BYTES = RATE * 2 * CHUNK_MS // 1000
-SILENCE_MS = 1200     # stop recording after this much quiet
-MAX_RECORD_MS = 15000
+SILENCE_MS = 1200     # a short question ends after this much quiet
+# The longer you've been talking, the longer you can pause to think, up to this much
+LONG_SILENCE_MS = max(SILENCE_MS, int(float(os.getenv("NOVA_PAUSE_SECONDS", "2.5")) * 1000))
+SHORT_TALK_MS, LONG_TALK_MS = 2000, 5000  # the pause allowed grows between these amounts of talking
+MAX_RECORD_MS = int(float(os.getenv("NOVA_MAX_TALK_SECONDS", "60")) * 1000)
+STEADY_MS = 3000      # sound this long with hardly any change in loudness is a fan or hum, not a voice
+STEADY_RATIO = 1.5    # "hardly any change" = the loudest part is under 1.5 times the quietest
 MIN_VOICE_MS = 300     # need this much loud audio before it counts as talking
 TRANSCRIPT_WAIT = 3     # seconds to wait for the text of what you said, once Nova has finished
 TRANSCRIPT_SETUP = "nova_transcription"  # labels that request, so an error about it can be told apart
@@ -121,6 +126,18 @@ def loudness(chunk: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
+def pause_allowed(voiced_ms: int) -> int:
+    """How much quiet ends the recording: short for a quick question, longer once you've talked for a while."""
+    grown = (voiced_ms - SHORT_TALK_MS) / (LONG_TALK_MS - SHORT_TALK_MS)
+    return int(SILENCE_MS + (LONG_SILENCE_MS - SILENCE_MS) * min(1.0, max(0.0, grown)))
+
+
+def only_steady_noise(levels: list[float]) -> bool:
+    """True when the last few seconds stayed at one loudness. Speech always goes up and down."""
+    recent = levels[-(STEADY_MS // CHUNK_MS):]
+    return len(recent) * CHUNK_MS >= STEADY_MS and max(recent) < STEADY_RATIO * min(recent)
+
+
 def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS) -> bytes:
     """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard.
 
@@ -132,29 +149,46 @@ def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS) -> 
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,  # hides the harmless "Interrupted system call" when we stop it
     )
-    chunks, voiced_ms, quiet_ms, elapsed_ms = [], 0, 0, 0
+    chunks, levels, voiced_ms, quiet_ms, elapsed_ms = [], [], 0, 0, 0
+    why = f"reached the {MAX_RECORD_MS // 1000} s limit"
     try:
         while elapsed_ms < MAX_RECORD_MS:
             chunk = rec.stdout.read(CHUNK_BYTES)
             if not chunk:
+                why = "the mic stopped"
                 break
             elapsed_ms += CHUNK_MS
             if elapsed_ms <= skip_ms:
                 continue
             chunks.append(chunk)
+            level = loudness(chunk)
+            levels.append(level)
             heard_voice = voiced_ms >= MIN_VOICE_MS
-            if loudness(chunk) > SILENCE_RMS:
+            if level > SILENCE_RMS:
                 voiced_ms += CHUNK_MS
                 quiet_ms = 0
+                # Noise louder than SILENCE_RMS would otherwise keep Nova listening until the limit.
+                # Before you've said anything, leave you the usual time to start.
+                spoke = max(levels) > STEADY_RATIO * level
+                if (spoke or elapsed_ms >= skip_ms + wait_ms) and only_steady_noise(levels):
+                    why = "only steady noise was left"
+                    break
             elif heard_voice:
                 quiet_ms += CHUNK_MS
-                if quiet_ms >= SILENCE_MS:
+                if quiet_ms >= pause_allowed(voiced_ms):
+                    why = f"{quiet_ms / 1000:.1f} s of quiet"
                     break
             elif elapsed_ms >= skip_ms + wait_ms:
-                break  # nobody started talking
+                why = "nobody started talking"
+                break
     finally:
         rec.terminate()
         rec.wait()
+    if levels:   # goes to nova.log, to tell why Nova stopped listening
+        ranked = sorted(levels)
+        print(f"Listened for {elapsed_ms / 1000:.1f} s, stopped: {why}. Loudness: quiet parts "
+              f"{ranked[len(ranked) // 10]:.0f}, loud parts {ranked[len(ranked) * 9 // 10]:.0f}, "
+              f"talking is over {SILENCE_RMS}.")
     return b"".join(chunks) if voiced_ms >= MIN_VOICE_MS else b""
 
 

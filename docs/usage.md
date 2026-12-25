@@ -4,9 +4,9 @@
 
 1. Say **"hey Jarvis"**, or tap the clock.
 2. Wait for the beep, then ask.
-3. Stop talking. Nova notices about a second of quiet and answers.
+3. Stop talking. Nova notices the quiet and answers: after about a second for a short question, or up to 2.5 seconds if you've been talking for a while, so you can stop to think.
 
-You get about 6 seconds to start talking, and up to 15 seconds per question. You can't interrupt an answer yet.
+You get about 6 seconds to start talking, and up to a minute per question. You can't interrupt an answer yet.
 
 **Replying to Nova.** If Nova's answer ends with a question, you'll hear a short, high blip. Just answer; you have 8 seconds to start, and you don't need the wake word. After any other answer, say "hey Jarvis" again.
 
