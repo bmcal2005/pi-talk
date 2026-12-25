@@ -15,7 +15,7 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 | | |
 | --- | --- |
 | Computer | Raspberry Pi 4B, about 2,900 lines of Python |
-| Voice | Speech-to-speech over one streaming OpenAI connection, with 23 callable functions |
+| Voice | Speech-to-speech over one streaming OpenAI connection, with 24 callable functions |
 | Wake word | On-device neural network checked 12.5 times a second, plus a custom "Habibi" model I trained |
 | Audio | 16 kHz for the wake word, 24 kHz for speech, with voice detection and echo rejection |
 | Interface | Multithreaded Kivy app on a 5" round touchscreen, 1080 × 1080 |
@@ -31,6 +31,7 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 - **Live information:** weather, web search, stock prices and stock headlines.
 - **Apps:** alarms, timers, a to-do list and a watchlist, by voice or by touch.
 - **Long-term memory:** facts you tell it carry over to later conversations.
+- **Your sense of humor:** it learns how you talk and matches it, but still tells you when you're wrong.
 - **Control:** YouTube Music, a Hatch bedside light, and coding jobs on GitHub repos through Claude Code.
 
 <p align="center">
@@ -61,7 +62,7 @@ flowchart TB
     subgraph pi["Raspberry Pi 4B"]
         wake --> rec["Recorder with<br>voice detection"]
         rec --> loop["Conversation loop"]
-        loop <--> tools["23 functions"]
+        loop <--> tools["24 functions"]
         tools <--> data[("JSON files")]
         loop <--> ui["Kivy interface"]
         ui <--> data
@@ -114,7 +115,7 @@ A common design chains speech-to-text, a chat model, and text-to-speech. Each ho
 
 ### Function calling
 
-The model can't reach the internet or your lists. It gets a typed description of 23 functions and replies with the name and arguments of the one it wants. The Pi runs it and returns JSON, and the model either asks for another or answers. An error goes back as data too, so Nova can say what went wrong instead of crashing.
+The model can't reach the internet or your lists. It gets a typed description of 24 functions and replies with the name and arguments of the one it wants. The Pi runs it and returns JSON, and the model either asks for another or answers. An error goes back as data too, so Nova can say what went wrong instead of crashing.
 
 ```mermaid
 sequenceDiagram
@@ -340,9 +341,9 @@ The [setup guide](docs/setup.md) goes through each step with a test after it, in
 
 ## Privacy
 
-The wake word is detected on the Pi, and audio from before it isn't sent anywhere. After the wake word, your recording goes to OpenAI, along with the facts Nova has saved about you and your last 20 exchanges. If Nova is waiting for your reply to a question, that recording goes to OpenAI too.
+The wake word is detected on the Pi, and audio from before it isn't sent anywhere. After the wake word, your recording goes to OpenAI, along with the facts Nova has saved about you and your last 20 exchanges. Every so often, OpenAI also gets the text of your recent exchanges to update its notes on how you talk. If Nova is waiting for your reply to a question, that recording goes to OpenAI too.
 
-Your to-do list, alarms, watchlist, memories and recent chat are stored in `data/` on the Pi. Your keys and logins stay in `.env`. Git ignores both.
+Your to-do list, alarms, watchlist, memories, talking style notes and recent chat are stored in `data/` on the Pi. Your keys and logins stay in `.env`. Git ignores both.
 
 ## Credits
 

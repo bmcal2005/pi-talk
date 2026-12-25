@@ -359,7 +359,16 @@ def forget(fact: str) -> dict:
         kept_turns = [] if want in ("all", "everything") else [
             t for t in turns if want not in f"{t['user']} {t['nova']}".lower()]
         _save(CHAT_FILE, kept_turns)
-    removed = len(facts) - len(kept) + len(turns) - len(kept_turns)
+        # and out of the talking style notes, plus the chat waiting to be learned from
+        s = style()
+        old_traits = s["traits"]
+        if want in ("all", "everything"):
+            s["traits"], s["to_learn"] = [], []
+        else:
+            s["traits"] = [t for t in old_traits if want not in t.lower()]
+            s["to_learn"] = [t for t in s["to_learn"] if want not in f"{t['user']} {t['nova']}".lower()]
+        _save(STYLE_FILE, s)
+    removed = (len(facts) - len(kept) + len(turns) - len(kept_turns) + len(old_traits) - len(s["traits"]))
     return {"forgotten": removed} if removed else {"error": f"No memory matching '{fact}'",
                                                    "memories": [m["fact"] for m in facts]}
 
@@ -391,6 +400,10 @@ def save_turn(user: str, nova: str) -> None:
     with _lock:
         turns = recent_chat() + [{"at": time.strftime("%Y-%m-%d %H:%M"), "user": user, "nova": nova}]
         _save(CHAT_FILE, turns[-MAX_TURNS:])
+        s = style()
+        if user and s["on"]:
+            s["to_learn"] = (s["to_learn"] + [{"user": user, "nova": nova}])[-MAX_TO_LEARN:]
+            _save(STYLE_FILE, s)
 
 
 def recent_chat_text() -> str:
@@ -403,3 +416,59 @@ def recent_chat_text() -> str:
         if t["nova"]:
             lines.append(f"[{t['at']}] You: {t['nova']}")
     return "\n".join(lines)
+
+
+# ---------------- Talking style: how you talk, so Nova can match it ----------------
+# style.py turns the chat in "to_learn" into "traits", a short list of notes like
+# "Jokes by exaggerating". Nova gets the list with its instructions.
+
+STYLE_FILE = DATA / "style.json"
+MAX_TRAITS = 12
+MAX_TRAIT_CHARS = 200
+MAX_TO_LEARN = 40
+
+
+def style() -> dict:
+    return {"on": True, "traits": [], "to_learn": [], **_load(STYLE_FILE, {})}
+
+
+def save_traits(traits: list[str], before: dict, used_chat: bool = True) -> bool:
+    """Save new notes made from `before` (what style() returned then).
+
+    Returns False and saves nothing if the notes or that chat were erased in the meantime,
+    so "forget that" can't be undone by an update that was already running.
+    """
+    with _lock:
+        s = style()
+        used = before["to_learn"] if used_chat else []
+        if not s["on"] or s["traits"] != before["traits"] or any(t not in s["to_learn"] for t in used):
+            return False
+        s["traits"] = [t.strip()[:MAX_TRAIT_CHARS] for t in traits if t.strip()][:MAX_TRAITS]
+        s["to_learn"] = [t for t in s["to_learn"] if t not in used]
+        _save(STYLE_FILE, s)
+    return True
+
+
+def talking_style(action: str) -> dict:
+    """on, off, or reset (erase the notes and start learning again)."""
+    if action not in ("on", "off", "reset"):
+        return {"error": "action must be on, off or reset"}
+    with _lock:
+        s = style()
+        if action == "reset":
+            s["traits"], s["to_learn"] = [], []
+        else:
+            s["on"] = action == "on"
+            if not s["on"]:
+                s["to_learn"] = []
+        _save(STYLE_FILE, s)
+    return {"learning_style": s["on"], "notes_kept": len(s["traits"])}
+
+
+def style_text() -> str:
+    s = style()
+    if not s["on"]:
+        return "The user turned this off. Use your own style."
+    if not s["traits"]:
+        return "Nothing yet. Use your own style, and pick up on how they talk in this conversation."
+    return "\n".join(f"- {t}" for t in s["traits"])
