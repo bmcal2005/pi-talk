@@ -3,8 +3,10 @@
 Nova Pod is a smart speaker I designed and built from scratch. It's a 200 mm 3D-printed sphere with a round touchscreen on the front, two speakers in the sides, and a Raspberry Pi 4 inside. Say "hey Jarvis" and you can ask it for the weather, have it wake you up, play a song, talk through a decision, or send a coding job to one of your GitHub repos.
 
 <p align="center">
-  <img src="docs/images/home.png" width="420" alt="Nova's round home screen: clock, weather, and circles for Weather, Stocks, Alarm and To-do over a colorful circuit-board drawing">
+  <img src="docs/images/nova-finished.jpg" width="480" alt="The finished Nova on a desk: a white sphere on a black round base, with the round screen showing the time, the weather and four app circles">
 </p>
+
+*The finished build, running on my desk.*
 
 Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to build one end to end, because it touches every layer of a real product: mechanical design, electronics, an interface, conversation software, and a small machine-learning model for the wake word.
 
@@ -211,7 +213,7 @@ I first planned to use two 18650 cells. In series they give 7.4 to 8.4 V, which 
   <img src="docs/images/bench-wiring.jpg" width="440" alt="The Pi sitting on the back of the round screen, with USB cables and two round speakers connected by thin colored wires">
 </p>
 
-*Testing the electronics on a desk before they go in the shell.*
+*Testing the electronics on a desk before they went in the shell.*
 
 [Hardware and wiring](docs/hardware.md) has the parts list, pinout, dimensions, and a test for each part.
 
@@ -237,7 +239,7 @@ d = \sqrt{R^2 - a^2} = \sqrt{100^2 - 75^2} \approx 66.1\ \text{mm}
 
 ![The current shell in CAD, see-through and cut away](docs/images/shell-current.jpg)
 
-*The current model, see-through and cut in half.*
+*The final model, see-through and cut in half. The photo at the top is the printed version.*
 
 ## The interface
 

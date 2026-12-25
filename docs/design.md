@@ -63,6 +63,12 @@ I lost the original SolidWorks files and rebuilt the shell. The new version keep
 
 ## Status
 
-Nova is finished: the shell is printed and everything is assembled inside it. The final CAD files and build photos aren't in this repo yet.
+Nova is finished: the shell is printed and everything is assembled inside it.
+
+<p align="center">
+  <img src="images/nova-finished.jpg" width="480" alt="The finished Nova on a desk: a white sphere on a black round base, with the round screen showing the time, the weather and four app circles">
+</p>
+
+*The finished build. The final CAD files aren't in this repo yet.*
 
 The full write-up, with hand calculations and figures, is in the [Pi-Talk design document](https://docs.google.com/document/d/1aebxPtyBnlzbNiULjDT9bF9DWX68LHMqPvhm_yfcHi4/edit?usp=sharing).
