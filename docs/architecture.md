@@ -36,7 +36,8 @@ The mic sits near the speakers, so anything recorded without the wake word is su
 
 ### What it remembers
 
-- **During a conversation:** OpenAI keeps the history while the connection is open. It's lost when Nova restarts or reconnects.
+- **During a conversation:** OpenAI keeps the history while the connection is open, which is an hour at most.
+- **Recent chat:** the text of the last 20 exchanges is saved in `data/recent_chat.json` and added to Nova's instructions when it reconnects or restarts. If the connection had already closed when you asked something, Nova reconnects and asks it again.
 - **For good:** facts saved by the `remember` tool go in `data/memory.json` and are added to Nova's instructions each time it connects.
 
 ## Files

@@ -340,9 +340,9 @@ The [setup guide](docs/setup.md) goes through each step with a test after it, in
 
 ## Privacy
 
-The wake word is detected on the Pi, and audio from before it isn't sent anywhere. After the wake word, your recording goes to OpenAI, along with the facts Nova has saved about you. If Nova is waiting for your reply to a question, that recording goes to OpenAI too.
+The wake word is detected on the Pi, and audio from before it isn't sent anywhere. After the wake word, your recording goes to OpenAI, along with the facts Nova has saved about you and your last 20 exchanges. If Nova is waiting for your reply to a question, that recording goes to OpenAI too.
 
-Your to-do list, alarms, watchlist and memories are stored in `data/` on the Pi. Your keys and logins stay in `.env`. Git ignores both.
+Your to-do list, alarms, watchlist, memories and recent chat are stored in `data/` on the Pi. Your keys and logins stay in `.env`. Git ignores both.
 
 ## Credits
 

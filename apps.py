@@ -354,7 +354,12 @@ def forget(fact: str) -> dict:
         else:
             kept = [m for m in facts if want not in m["fact"].lower()]
         _save(MEMORY_FILE, kept)
-    removed = len(facts) - len(kept)
+        # the recent chat is saved too, so take it out of there as well
+        turns = recent_chat()
+        kept_turns = [] if want in ("all", "everything") else [
+            t for t in turns if want not in f"{t['user']} {t['nova']}".lower()]
+        _save(CHAT_FILE, kept_turns)
+    removed = len(facts) - len(kept) + len(turns) - len(kept_turns)
     return {"forgotten": removed} if removed else {"error": f"No memory matching '{fact}'",
                                                    "memories": [m["fact"] for m in facts]}
 
@@ -364,3 +369,37 @@ def memory_text() -> str:
     if not facts:
         return "You don't know anything about the user yet."
     return "\n".join(f"- {m['fact']} (since {m['added']})" for m in facts)
+
+
+# ---------------- Recent chat: the last things you and Nova said ----------------
+# OpenAI forgets the conversation when the connection closes (after an hour at most, or when Nova
+# restarts), so the Pi keeps the last few exchanges and hands them back on the next connection.
+
+CHAT_FILE = DATA / "recent_chat.json"
+MAX_TURNS = 20         # one turn = what you said plus Nova's answer
+MAX_TURN_CHARS = 500   # per side, so one long answer doesn't make every connection expensive
+
+
+def recent_chat() -> list[dict]:
+    return _load(CHAT_FILE, [])
+
+
+def save_turn(user: str, nova: str) -> None:
+    user, nova = user.strip()[:MAX_TURN_CHARS], nova.strip()[:MAX_TURN_CHARS]
+    if not (user or nova):
+        return
+    with _lock:
+        turns = recent_chat() + [{"at": time.strftime("%Y-%m-%d %H:%M"), "user": user, "nova": nova}]
+        _save(CHAT_FILE, turns[-MAX_TURNS:])
+
+
+def recent_chat_text() -> str:
+    turns = recent_chat()
+    if not turns:
+        return "Nothing yet."
+    lines = []
+    for t in turns:
+        lines.append(f"[{t['at']}] User: {t['user'] or '(not transcribed)'}")
+        if t["nova"]:
+            lines.append(f"[{t['at']}] You: {t['nova']}")
+    return "\n".join(lines)
