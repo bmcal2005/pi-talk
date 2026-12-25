@@ -202,6 +202,12 @@ TOOLS += [
                "The fact, short, in third person, e.g. 'Bhav's favorite team is the Warriors'."),
     _item_tool("forget", "Delete memories that match some words, or 'all' to wipe them.", "fact",
                "Words from the memory to delete, or 'all'."),
+    {"type": "function", "name": "talking_style",
+     "description": "Control how you match the way the user talks. off: they want you to stop copying their style. "
+                    "on: start again. reset: erase what you learned about how they talk and start over. For a tweak "
+                    "like 'be less sarcastic', use remember instead.",
+     "parameters": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["on", "off", "reset"]}}, "required": ["action"]}},
     _item_tool("watchlist_add", "Add a stock to the user's watchlist.", "symbol", TICKER),
     _item_tool("watchlist_remove", "Remove a stock from the user's watchlist.", "symbol", TICKER),
     {"type": "function", "name": "reading_light",
@@ -252,6 +258,7 @@ FUNCTIONS = {"get_weather": get_weather, "get_time": get_time, "web_search": web
              "watchlist_remove": apps.watchlist_remove,
              "set_alarm": apps.set_alarm, "set_timer": apps.set_timer, "list_alarms": apps.list_alarms,
              "delete_alarm": apps.delete_alarm, "remember": apps.remember, "forget": apps.forget,
+             "talking_style": apps.talking_style,
              "reading_light": hatch_light.reading_light,
              "ask_claude_code": claude_code.ask_claude_code, "claude_code_status": claude_code.claude_code_status,
              "play_music": music.play_music, "music_control": music.music_control}

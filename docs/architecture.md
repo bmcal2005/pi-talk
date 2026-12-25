@@ -40,6 +40,8 @@ The mic sits near the speakers, so anything recorded without the wake word is su
 - **Recent chat:** the text of the last 20 exchanges is saved in `data/recent_chat.json` and added to Nova's instructions when it reconnects or restarts. If the connection had already closed when you asked something, Nova reconnects and asks it again.
 - **For good:** facts saved by the `remember` tool go in `data/memory.json` and are added to Nova's instructions each time it connects.
 
+- **How you talk:** `style.py` sends new exchanges to a small text model in the background, which keeps up to 12 short notes on your slang, humor and rhythm in `data/style.json`. They're added to the instructions too, and Nova uses new ones from your next question. The notes cover style only. Correcting you when you're wrong is part of `INSTRUCTIONS`, so they can't switch it off.
+
 ## Files
 
 | File | What it does |
@@ -50,6 +52,7 @@ The mic sits near the speakers, so anything recorded without the wake word is su
 | `nova.py` | The main loop: wake word, listening and replies. Runs without a screen too |
 | `talk.py` | Recording, playback, the OpenAI connection and Nova's personality (`INSTRUCTIONS`) |
 | `replies.py` | Decides when to wait for a reply and filters out noise and echo |
+| `style.py` | Learns how you talk, and shows what it has learned |
 | `tools.py` | Weather, time and web search, plus the list of every tool the model can call |
 | `apps.py` | To-do, stocks, alarms and memory, saved as JSON |
 | `music.py` | Finds songs and plays them with mpv |

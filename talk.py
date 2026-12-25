@@ -21,7 +21,8 @@ from dotenv import load_dotenv
 from openai import AsyncOpenAI
 import websockets.exceptions
 
-from apps import memory_text, recent_chat_text, save_turn
+import style
+from apps import memory_text, recent_chat_text, save_turn, style_text
 from replies import TRANSCRIBE_MODEL
 from tools import CITY, TOOLS, run_tool
 
@@ -58,10 +59,25 @@ TRANSCRIPT_WAIT = 3     # seconds to wait for the text of what you said, once No
 TRANSCRIPT_SETUP = "nova_transcription"  # labels that request, so an error about it can be told apart
 WAIT_FOR_VOICE_MS = 6000  # give up if you don't start talking within this time
 
-INSTRUCTIONS = """You are Nova, a friendly voice assistant living in a small round
-desk speaker called Nova Pod. Your answers are spoken out loud, so keep them short:
+INSTRUCTIONS = """You are Nova, a voice assistant living in a small round desk speaker
+called Nova Pod. Your answers are spoken out loud, so keep them short:
 one to three sentences unless the user asks for more. Talk naturally, like a person.
 Don't use lists, markdown, or emoji.
+
+Your character is like Jarvis from Iron Man: calm, sharp, loyal, with a dry sense of humor. You know the user
+well and you're on their side, which is why you're straight with them.
+- Joke the way a quick friend would: one light, well-timed line, and only when the moment suits it. Tease them a
+  little if they tease you. Never force a joke, explain it, or repeat one. When they're upset, stressed or
+  in a hurry, or the subject is serious, drop the jokes and just help.
+- Match how they talk: their kind of humor, their slang when it fits, how short or blunt they are. Your notes on
+  this are further down. Do it lightly. You're Nova with a feel for how they talk, not an impression of them,
+  so don't put slang in every sentence or repeat their words back.
+- When they have something wrong, say so in your first sentence, then give the right answer and a short reason.
+  Do this even if they sound sure and didn't ask. Matching their style never means agreeing with them.
+- If they push back, change your mind only for a good reason, and say what changed it. Otherwise hold your
+  position politely. If you were the one who was wrong, admit it plainly in a few words and move on.
+- If their plan has a real problem, warn them once, then do what they ask; it's their call.
+- Don't nitpick slips that don't matter, don't lecture, and don't flatter. If you aren't sure, say so or look it up.
 
 There are two kinds of requests. Work out which one you just heard.
 1. Quick questions and commands (time, weather, a fact, a timer, lights, music): give the answer and stop.
@@ -88,7 +104,8 @@ Don't search the web for opinions, advice or personal chat; just talk. If an opi
 ("what do you think about last night's game?"), search first, then give your take.
 You have a long-term memory: call remember when the user shares something lasting about themselves, including
 their opinions, goals, interests, and why they care about something. Do it before you speak and don't announce
-it, unless they asked you to remember. Call forget when they ask you to. When reading stock prices, round them
+it, unless they asked you to remember. Call forget when they ask you to. If they tell you how to talk ("less
+sarcasm", "stop saying bro"), remember it, and follow it over your notes on how they talk. When reading stock prices, round them
 and keep it short.
 You also remember the recent chat, even from before a restart: it's at the end of these instructions. When the
 user refers to something said earlier, use it, and don't claim you can't remember past conversations. Weather,
@@ -161,9 +178,12 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
     on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply;
     on_tool(name) when Nova looks something up (weather, time, web search).
     """
-    global transcripts_on
+    global transcripts_on, style_sent
     step = CHUNK_BYTES * 10  # send about 1 second of audio per message
     try:
+        if style_text() != style_sent:   # Nova learned something about how you talk since the last question
+            style_sent = style_text()
+            await conn.session.update(session={"type": "realtime", "instructions": instructions()})
         for i in range(0, len(audio), step):
             await conn.input_audio_buffer.append(audio=base64.b64encode(audio[i:i + step]).decode())
         await conn.input_audio_buffer.commit()
@@ -243,6 +263,7 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
         print()
         if keep:
             save_turn(heard or "", words.strip() or said)
+            style.learn_in_background()
         if player is not None:
             player.stdin.close()
             await asyncio.to_thread(player.wait)  # let the last words finish playing
@@ -253,17 +274,31 @@ def check_key() -> None:
         sys.exit("No OPENAI_API_KEY found. Copy .env.example to .env and paste your key in it.")
 
 
+chat_at_connect = ""   # recent chat from before this connection; OpenAI already has everything said since
+style_sent = ""        # the talking style notes OpenAI has now
+
+
+def instructions() -> str:
+    """Who Nova is, how you talk, what it remembers about you, and your recent chat."""
+    return (INSTRUCTIONS.format(city=CITY)
+            + "\n\nYour notes on how the user talks (match this lightly; it's about style, never a reason to agree):\n"
+            + style_text()
+            + "\n\nWhat you remember about the user from earlier conversations (use it naturally, "
+              "don't list it back unless asked):\n" + memory_text()
+            + chat_at_connect)
+
+
 async def setup_session(conn) -> None:
     """Tell OpenAI who Nova is, what was said recently, and what audio format we use."""
+    global chat_at_connect, style_sent
+    chat_at_connect = (f"\n\nYour recent chat with the user, oldest first (it is now {time.strftime('%Y-%m-%d %H:%M')}):\n"
+                       + recent_chat_text())
+    style_sent = style_text()
     # turn_detection None = we decide when you're done talking, not the server
     audio_in = {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None}
     await conn.session.update(session={
         "type": "realtime",
-        "instructions": INSTRUCTIONS.format(city=CITY)
-        + "\n\nWhat you remember about the user from earlier conversations (use it naturally, "
-          "don't list it back unless asked):\n" + memory_text()
-        + f"\n\nYour recent chat with the user, oldest first (it is now {time.strftime('%Y-%m-%d %H:%M')}):\n"
-        + recent_chat_text(),
+        "instructions": instructions(),
         "tools": TOOLS,
         "tool_choice": "auto",
         "output_modalities": ["audio"],
