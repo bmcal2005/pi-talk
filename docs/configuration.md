@@ -12,7 +12,7 @@ Only `OPENAI_API_KEY` is required. Most people also need to set `NOVA_CITY`, `NO
 | `NOVA_MODEL` | `gpt-realtime-2.1-mini` | The voice model |
 | `NOVA_VOICE` | `marin` | Nova's voice |
 | `NOVA_SEARCH_MODEL` | `gpt-5.4-mini` | The model used for web searches |
-| `NOVA_TRANSCRIBE_MODEL` | `gpt-transcribe` | Checks that a reply given without the wake word is really speech |
+| `NOVA_TRANSCRIBE_MODEL` | `gpt-transcribe` | Writes down what you say for the recent chat, and checks that a reply given without the wake word is really speech |
 
 ## Sound
 
@@ -74,5 +74,6 @@ Git ignores all of these.
 | `data/alarms.json` | Alarms and running timers |
 | `data/watchlist.json` | Watchlist, and how often you ask about each stock |
 | `data/memory.json` | What Nova remembers about you |
+| `data/recent_chat.json` | The last 20 things you said, with Nova's answers |
 | `data/claude_jobs.json` | The last 20 Claude Code jobs |
 | `nova.log` | Everything Nova prints, **including what it says and what you reply** |

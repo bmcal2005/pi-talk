@@ -13,6 +13,7 @@ import math
 import os
 import struct
 import subprocess
+import time
 from pathlib import Path
 
 import numpy as np
@@ -24,7 +25,7 @@ from openwakeword.model import Model
 import claude_code
 import music
 import replies
-from talk import (MIC, MODEL, SPEAKER, ask_nova, set_volume, check_key, explain_error,
+from talk import (MIC, MODEL, SPEAKER, QuestionNotSent, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
 
 TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking the time...",
@@ -47,6 +48,8 @@ WAKE_THRESHOLD = float(os.getenv("NOVA_WAKE_THRESHOLD", "0.5"))  # 0 to 1; raise
 
 WAKE_RATE = 16000     # openWakeWord listens at 16 kHz
 FRAME = 1280          # 80 ms of audio per check
+
+RESEND_SECONDS = 60   # a question that hit a closed connection is asked again if we reconnect within this time
 
 
 def load_wake_model() -> tuple[Model, str]:
@@ -121,6 +124,7 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
     model, wake_name = await asyncio.to_thread(load_wake_model)
     wake_words = wake_name.replace("_", " ")
     client = AsyncOpenAI()
+    unsent, unsent_at = b"", 0.0   # a question OpenAI never got because the connection had closed
 
     while True:  # reconnect if OpenAI ends the session (they time out after a while)
         print(f"Connecting to OpenAI ({MODEL})...")
@@ -129,19 +133,24 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
             async with client.realtime.connect(model=MODEL) as conn:
                 await setup_session(conn)
                 while True:
-                    print(f'\nSay "{wake_words}" to wake Nova (Ctrl+C to quit)...')
-                    music.duck(False)   # music back to normal while waiting
-                    state("idle", wake_words)
-                    await asyncio.to_thread(wait_for_wake_word, model, trigger)
-                    music.duck(True)    # music quiet while Nova listens and talks
-                    await asyncio.to_thread(beep)
-                    print("Listening...")
-                    state("listening")
-                    audio = await asyncio.to_thread(record_until_silence, 400)  # skip the beep
+                    audio, unsent = unsent, b""
+                    resending = bool(audio)
+                    if audio and time.monotonic() - unsent_at > RESEND_SECONDS:
+                        audio = b""   # too old, you've moved on
                     if not audio:
-                        print("Didn't hear a question.")
-                        await asyncio.to_thread(beep, 440)
-                        continue
+                        print(f'\nSay "{wake_words}" to wake Nova (Ctrl+C to quit)...')
+                        music.duck(False)   # music back to normal while waiting
+                        state("idle", wake_words)
+                        await asyncio.to_thread(wait_for_wake_word, model, trigger)
+                        music.duck(True)    # music quiet while Nova listens and talks
+                        await asyncio.to_thread(beep)
+                        print("Listening...")
+                        state("listening")
+                        audio = await asyncio.to_thread(record_until_silence, 400)  # skip the beep
+                        if not audio:
+                            print("Didn't hear a question.")
+                            await asyncio.to_thread(beep, 440)
+                            continue
                     # Keep the conversation going: if Nova asked something, listen for the reply without
                     # needing the wake word again. Other answers end here, unless FOLLOW_UP_MS is set.
                     asked_at = None   # when Nova last asked to confirm a Claude job
@@ -174,9 +183,16 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                             if not await replies.is_real_reply(client, audio, said):
                                 break   # noise or Nova's own voice: back to waiting for the wake word
         except (websockets.exceptions.ConnectionClosed, OSError) as err:
+            resend = isinstance(err, QuestionNotSent) and not resending   # only try each question twice
+            if resend:
+                unsent, unsent_at = audio, time.monotonic()
             text = str(err)
             if "insufficient_quota" in text or "credit_balance" in text or "invalid_api_key" in text:
                 explain_error(err)
+            if resend:
+                print("The connection had timed out. Reconnecting to ask your question...")
+                state("reconnecting")
+                continue
             print(f"Lost the connection to OpenAI ({type(err).__name__}). Reconnecting in 3 seconds...")
             state("reconnecting")
             await asyncio.sleep(3)

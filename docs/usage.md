@@ -47,7 +47,7 @@ You don't need exact phrases.
 
 Some details:
 
-- **Memory:** Nova also saves lasting facts and opinions you mention without being asked. It keeps the newest 150. Say "forget everything" to erase them all.
+- **Memory:** Nova also saves lasting facts and opinions you mention without being asked. It keeps the newest 150. It also keeps your last 20 exchanges, so it can pick up where you left off after a restart. Say "forget everything" to erase it all.
 - **Alarms** repeat daily or ring once, and there can be only one at any given time of day. They need the full app running, because the screen is what rings.
 - **Music** keeps going with similar songs after the one you asked for, and gets quieter while Nova listens and talks.
 - **Claude Code:** Nova reads the job back and waits for you to say yes before starting. One job runs at a time, and it stops after 15 minutes if it isn't done. Unless you [changed the setting](configuration.md#claude-code), the result goes straight to the repo's main branch.

@@ -2,7 +2,7 @@
 """Nova Pod talk test.
 
 Press Enter, say something, and Nova answers out loud through the speakers.
-Nova remembers what you said earlier for as long as this program runs.
+Nova remembers your recent chat, even after a restart.
 
 Run it:   python talk.py
 Quit:     Ctrl+C
@@ -15,11 +15,14 @@ import math
 import os
 import subprocess
 import sys
+import time
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
+import websockets.exceptions
 
-from apps import memory_text
+from apps import memory_text, recent_chat_text, save_turn
+from replies import TRANSCRIBE_MODEL
 from tools import CITY, TOOLS, run_tool
 
 load_dotenv()
@@ -51,6 +54,8 @@ CHUNK_BYTES = RATE * 2 * CHUNK_MS // 1000
 SILENCE_MS = 1200     # stop recording after this much quiet
 MAX_RECORD_MS = 15000
 MIN_VOICE_MS = 300     # need this much loud audio before it counts as talking
+TRANSCRIPT_WAIT = 3     # seconds to wait for the text of what you said, once Nova has finished
+TRANSCRIPT_SETUP = "nova_transcription"  # labels that request, so an error about it can be told apart
 WAIT_FOR_VOICE_MS = 6000  # give up if you don't start talking within this time
 
 INSTRUCTIONS = """You are Nova, a friendly voice assistant living in a small round
@@ -85,6 +90,9 @@ You have a long-term memory: call remember when the user shares something lastin
 their opinions, goals, interests, and why they care about something. Do it before you speak and don't announce
 it, unless they asked you to remember. Call forget when they ask you to. When reading stock prices, round them
 and keep it short.
+You also remember the recent chat, even from before a restart: it's at the end of these instructions. When the
+user refers to something said earlier, use it, and don't claim you can't remember past conversations. Weather,
+prices, alarms and other live details in it may be out of date, so look those up again.
 Never guess about live information; look it up. If a tool fails, say so briefly."""
 
 
@@ -140,26 +148,53 @@ def start_player() -> subprocess.Popen:
     )
 
 
+transcripts_on = True   # turned off for the rest of the connection if OpenAI rejects the request for them
+
+
+class QuestionNotSent(ConnectionError):
+    """The connection had already closed, so OpenAI never got the question. It's safe to ask again."""
+
+
 async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=None) -> str:
     """Send one recording, then play Nova's spoken reply as it streams in. Returns the words Nova said last.
 
     on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply;
     on_tool(name) when Nova looks something up (weather, time, web search).
     """
+    global transcripts_on
     step = CHUNK_BYTES * 10  # send about 1 second of audio per message
-    for i in range(0, len(audio), step):
-        await conn.input_audio_buffer.append(audio=base64.b64encode(audio[i:i + step]).decode())
-    await conn.input_audio_buffer.commit()
-    await conn.response.create()
+    try:
+        for i in range(0, len(audio), step):
+            await conn.input_audio_buffer.append(audio=base64.b64encode(audio[i:i + step]).decode())
+        await conn.input_audio_buffer.commit()
+        await conn.response.create()
+    except (websockets.exceptions.ConnectionClosed, OSError) as err:
+        raise QuestionNotSent(str(err)) from err
 
     player = None
-    said = ""
+    said, words = "", ""
+    item_id, heard = None, None   # this question's id, and its text once OpenAI has transcribed it
+    keep = True                   # save this exchange to the recent chat
+
+    def note_transcript(event) -> None:
+        """The text of the question arrives on its own schedule, before or after Nova's answer."""
+        nonlocal item_id, heard
+        if event.type == "input_audio_buffer.committed":
+            item_id = event.item_id
+        elif getattr(event, "item_id", None) != item_id:
+            return   # a late one from an earlier question
+        elif event.type == "conversation.item.input_audio_transcription.completed":
+            heard = event.transcript
+        elif event.type == "conversation.item.input_audio_transcription.failed":
+            heard = ""
+
     print("Nova: ", end="", flush=True)
     try:
         while True:  # one pass per response; tool calls need a second response with the results
             calls, words = [], ""
             while True:
                 event = await conn.recv()
+                note_transcript(event)
                 if event.type == "response.output_audio.delta":
                     if player is None:
                         player = start_player()
@@ -173,6 +208,9 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
                         on_text(event.delta)
                 elif event.type == "response.function_call_arguments.done":
                     calls.append(event)
+                elif event.type == "error" and event.error.event_id == TRANSCRIPT_SETUP:
+                    print(f"\n[No transcripts, so recent chat will only have Nova's side] {event.error.message}")
+                    transcripts_on = False
                 elif event.type == "error":
                     print(f"\n[OpenAI error] {event.error.message}")
                     return ""
@@ -180,12 +218,22 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
                     break
             said = words.strip() or said   # a response that only calls tools has no words
             if not calls:
+                if player is not None:
+                    player.stdin.close()   # let the last words play while we wait for the transcript
+                try:
+                    async with asyncio.timeout(TRANSCRIPT_WAIT):
+                        while transcripts_on and heard is None:
+                            note_transcript(await conn.recv())
+                except (TimeoutError, websockets.exceptions.ConnectionClosed):
+                    pass   # Nova already answered, so carry on without it
                 return said
             # Nova asked for live info: fetch it, hand it back, and let Nova answer with it.
             for call in calls:
                 print(f"\n  [looking up {call.name} {call.arguments}]", flush=True)
                 if on_tool:
                     on_tool(call.name)
+                if call.name == "forget":
+                    keep = False   # don't write down again what the user just asked to forget
                 output = await asyncio.to_thread(run_tool, call.name, call.arguments)
                 await conn.conversation.item.create(
                     item={"type": "function_call_output", "call_id": call.call_id, "output": output}
@@ -193,6 +241,8 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
             await conn.response.create()
     finally:
         print()
+        if keep:
+            save_turn(heard or "", words.strip() or said)
         if player is not None:
             player.stdin.close()
             await asyncio.to_thread(player.wait)  # let the last words finish playing
@@ -204,20 +254,31 @@ def check_key() -> None:
 
 
 async def setup_session(conn) -> None:
-    """Tell OpenAI who Nova is and what audio format we use."""
+    """Tell OpenAI who Nova is, what was said recently, and what audio format we use."""
+    # turn_detection None = we decide when you're done talking, not the server
+    audio_in = {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None}
     await conn.session.update(session={
         "type": "realtime",
         "instructions": INSTRUCTIONS.format(city=CITY)
         + "\n\nWhat you remember about the user from earlier conversations (use it naturally, "
-          "don't list it back unless asked):\n" + memory_text(),
+          "don't list it back unless asked):\n" + memory_text()
+        + f"\n\nYour recent chat with the user, oldest first (it is now {time.strftime('%Y-%m-%d %H:%M')}):\n"
+        + recent_chat_text(),
         "tools": TOOLS,
         "tool_choice": "auto",
         "output_modalities": ["audio"],
         "audio": {
-            # turn_detection None = we decide when you're done talking, not the server
-            "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": None},
+            "input": audio_in,
             "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": VOICE},
         },
+    })
+    global transcripts_on
+    transcripts_on = True
+    # Ask for the text of what you say, to save in the recent chat. This is a separate request so that
+    # if OpenAI rejects it, Nova still works.
+    await conn.session.update(event_id=TRANSCRIPT_SETUP, session={
+        "type": "realtime",
+        "audio": {"input": {**audio_in, "transcription": {"model": TRANSCRIBE_MODEL}}},
     })
 
 
@@ -238,7 +299,7 @@ async def main() -> None:
     print(f"Connecting to OpenAI ({MODEL})...")
     async with client.realtime.connect(model=MODEL) as conn:
         await setup_session(conn)
-        print("Connected. Nova remembers the conversation until you quit.")
+        print("Connected.")
 
         while True:
             await asyncio.to_thread(input, "\nPress Enter, then talk (Ctrl+C to quit)... ")
