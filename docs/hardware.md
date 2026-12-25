@@ -85,6 +85,12 @@ If the picture is wrong, follow the Raspberry Pi section of the [Waveshare wiki]
 
 *The SolidWorks model of the shell.*
 
+<p align="center">
+  <img src="images/nova-finished.jpg" width="420" alt="The finished Nova on a desk: a white sphere on a black round base, with the round screen showing the time, the weather and four app circles">
+</p>
+
+*The printed shell with everything inside.*
+
 It's a 200 mm sphere on a round base. The front is cut flat and tilted 12.5° so the screen faces up toward you. The speakers sit behind slotted grilles on both sides. The [design notes](design.md) explain why.
 
 | Dimension | Value | Source |
