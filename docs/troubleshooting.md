@@ -40,6 +40,7 @@ Press Ctrl+C to stop watching. Before running any `python` command below, stop N
 | Nova doesn't appear | Run `tail -n 20 nova.log`. Nova needs the Pi's desktop to be running |
 | "another Nova still holds the lock" in the log | An old copy is still closing. Wait a few seconds and run `./nova.sh restart` |
 | Picture is stretched or off-center | Follow the [Waveshare wiki](https://www.waveshare.com/wiki/5inch_1080x1080_LCD) |
+| The picture is sideways or upside down | Set `NOVA_ROTATION` in `.env` to `0`, `90`, `180` or `270`, then run `./nova.sh restart` |
 | Touch doesn't work | Check the USB cable between the Pi and the screen's touch port. Some cables only carry power |
 | Weather is for the wrong town | Set `NOVA_CITY`, including the state or country |
 
