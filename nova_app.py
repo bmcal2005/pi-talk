@@ -4,6 +4,7 @@
 Shows the clock, the weather and four app circles over the circuit-board background.
 A ring around the edge glows while Nova listens (blue), thinks (orange) and talks (green).
 Tap the clock to talk to Nova without the wake word.
+When nobody is using the screen, Nova's face covers it (see face.py). Tap the face to get back here.
 
 Run it:   python nova_app.py
 Quit:     Ctrl+C in the terminal (or Esc on a keyboard)
@@ -56,7 +57,8 @@ from kivy.uix.behaviors import ButtonBehavior  # noqa: E402
 from kivy.uix.floatlayout import FloatLayout  # noqa: E402
 from kivy.uix.label import Label  # noqa: E402
 
-import screens  # noqa: E402  (needs Kivy configured first)
+import face  # noqa: E402  (needs Kivy configured first)
+import screens  # noqa: E402
 
 HERE = Path(__file__).parent
 ASSETS = HERE / "assets"
@@ -156,6 +158,12 @@ class Home(FloatLayout):
                         on_release=lambda *_: self.hide_toast())
         self.toast_event = None
 
+        # Nova's face: covers the home screen when nobody is using it
+        self.face = face.Face(on_tap=self.hide_face, size_hint=(None, None))
+        self.last_touch = time.monotonic()
+        self.emotion_picked = False   # chosen once per reply
+        self.emotion_event = None
+
         self.bind(pos=self.layout, size=self.layout)
         Clock.schedule_interval(self.tick, 1)
         Clock.schedule_interval(self.animate_ring, 1 / 30)
@@ -163,6 +171,7 @@ class Home(FloatLayout):
         Clock.schedule_interval(lambda dt: self.refresh_weather(), 15 * 60)
         Clock.schedule_interval(self.check_alarms, 1)
         self.tick(0)
+        self.show_face()
 
     # ---- layout: everything is placed relative to the round screen's centre and radius ----
     def layout(self, *_):
@@ -191,6 +200,8 @@ class Home(FloatLayout):
         place(self.apps["Stocks"], -0.33, -0.60, circle, circle)
         place(self.apps["Alarm"], 0.33, -0.60, circle, circle)
         self.ring_center = (cx, cy, r - 8)
+        self.face.pos, self.face.size = self.pos, self.size
+        self.update_caption()
         self.toast.font_size = r * 0.05
         place(self.toast, 0, 0.62, 1.4, 0.34)
         self.song.font_size = r * 0.055
@@ -203,8 +214,53 @@ class Home(FloatLayout):
     def tick(self, _dt):
         self.clock.text = time.strftime("%I:%M %p").lstrip("0")
         self.show_music()
+        self.face.bopping = self.music_shown and self.music_buttons["pause"].text == "||"
+        self.update_caption()
+        if time.monotonic() - self.last_touch > face.FACE_SECONDS:
+            self.show_face()
         while claude_code.notifications:
             self.show_toast(**claude_code.notifications.pop(0))
+
+    # ---- Nova's face ----
+    def show_face(self):
+        """Cover the home screen with the face, unless an app page is open."""
+        if face.FACE_SECONDS <= 0 or self.face.parent:
+            return
+        if any(isinstance(w, screens.AppPage) for w in self.children):
+            return
+        self.add_widget(self.face, index=1 if self.toast.parent else 0)   # a notification stays on top
+        self.update_caption()
+
+    def hide_face(self):
+        self.remove_widget(self.face)
+        self.last_touch = time.monotonic()
+
+    def on_touch_down(self, touch):
+        self.last_touch = time.monotonic()
+        return super().on_touch_down(touch)
+
+    def update_caption(self):
+        """Under the eyes: the time while Nova waits, otherwise what it's doing or saying."""
+        idle = self.state == "idle"
+        self.face.say(self.clock.text if idle else self.status.text, big=idle)
+
+    def pick_emotion(self, *_):
+        """Match the face to what Nova is saying. Runs in the background, so the voice never waits for it."""
+        if self.emotion_event:
+            self.emotion_event.cancel()
+        if self.emotion_picked or not self.reply.strip() or not self.face.parent:
+            return
+        self.emotion_picked = True
+        reply = self.reply
+
+        def work():
+            self.show_emotion(face.pick_emotion(reply), reply)
+        threading.Thread(target=work, daemon=True).start()
+
+    @mainthread
+    def show_emotion(self, emotion, reply):
+        if self.reply.startswith(reply) and self.state in ("speaking", "idle"):   # not if you've asked something new
+            self.face.feel(emotion)
 
     # ---- pop-up notification ----
     def show_toast(self, title, body="", seconds=60):
@@ -259,24 +315,42 @@ class Home(FloatLayout):
     @mainthread
     def set_state(self, state, detail=""):
         self.state = state
+        self.face.set_state(state)
         if state in RING_COLORS:
             self.ring_rgb = RING_COLORS[state]
+        if state == "listening":
+            self.show_face()
         if state == "thinking":
-            self.reply = ""
+            self.reply, self.emotion_picked = "", False
         if state == "idle":
             self.status.text = f'Say "{detail}"'
         elif state in ("error", "thinking", "listening") and detail:
             self.status.text = detail   # e.g. "Searching the web..."
         elif state != "speaking":
             self.status.text = STATUS_TEXT.get(state, "")
+        self.update_caption()
 
     @mainthread
     def add_reply_text(self, words):
+        if self.state == "thinking":   # talking again after looking something up
+            self.state = "speaking"
+            self.ring_rgb = RING_COLORS["speaking"]
+            self.face.set_state("speaking")
         self.reply += words
         # only the last bit fits between the circles
         self.status.text = self.reply if len(self.reply) <= 110 else "..." + self.reply[-107:].lstrip()
+        self.update_caption()
+        # the first full sentence is enough to pick an expression; a short reply is judged once it stops growing
+        if len(self.reply) >= 25 and self.reply.rstrip().endswith((".", "!", "?")):
+            self.pick_emotion()
+        elif not self.emotion_picked:
+            if self.emotion_event:
+                self.emotion_event.cancel()
+            self.emotion_event = Clock.schedule_once(self.pick_emotion, 0.6)
 
-    def animate_ring(self, _dt):
+    def animate_ring(self, dt):
+        if self.face.parent:
+            self.face.animate(dt)
         cx, cy, r = getattr(self, "ring_center", (0, 0, 0))
         self.ring.circle = (cx, cy, r)
         if self.state in RING_COLORS:

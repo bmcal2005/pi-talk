@@ -2,7 +2,7 @@
 
 ## Talking to it
 
-1. Say **"hey Jarvis"**, or tap the clock.
+1. Say **"hey Jarvis"**, or tap the clock on the home screen.
 2. Wait for the beep, then ask.
 3. Stop talking. Nova notices the quiet and answers: after about a second for a short question, or up to 2.5 seconds if you've been talking for a while, so you can stop to think.
 
@@ -26,6 +26,18 @@ You get about 6 seconds to start talking, and up to a minute per question. You c
 </p>
 
 Blue is listening, orange is thinking or looking something up, and green is talking. There's no ring while Nova waits for the wake word.
+
+## Nova's face
+
+<p align="center">
+  <img src="images/faces.png" width="760" alt="Twelve faces made of two blue eyes on a black screen, including happy, sad, smug, annoyed, surprised, heart eyes and dizzy spirals">
+</p>
+
+When you're not using the screen, it shows Nova's face: two eyes, with the time underneath. They blink, glance around, and look straight at you while you talk. While Nova answers, its expression matches what it's saying. There's no camera, so Nova can't actually see you.
+
+- **Tap** the face to get to your apps. It comes back 20 seconds after your last touch, or as soon as you talk to Nova.
+- **Stroke** it to make it happy. **Scribble** on it to make it dizzy.
+- Between 11 pm and 7 am it gets sleepy when nothing is going on, and it bobs along while music plays.
 
 ## Things to say
 
@@ -60,6 +72,7 @@ Tap a circle to open an app and the X to close it.
 
 | Screen | What you can do |
 | --- | --- |
+| Face | Tap it to open the home screen |
 | Home | Tap the clock to talk to Nova |
 | Weather | See today and a 3-day forecast |
 | Stocks | Tap a stock for its price range and headlines. `<` and `>` change pages |
@@ -72,4 +85,4 @@ A ringing alarm fills the screen. Tap STOP, or it stops by itself after 2 minute
   <img src="images/music-and-notifications.png" width="560" alt="Two home screens: one with a song name and playback buttons at the top, one with a green notification about a finished Claude Code job">
 </p>
 
-While music plays, the top of the home screen shows the song with previous, pause, next and stop buttons. When a Claude Code job finishes, a green message appears for a minute. Tap it to close it sooner.
+While music plays, tap the face and the top of the home screen shows the song with previous, pause, next and stop buttons. When a Claude Code job finishes, a green message appears for a minute. Tap it to close it sooner.
