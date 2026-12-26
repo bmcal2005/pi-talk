@@ -82,7 +82,7 @@ stateDiagram-v2
     [*] --> Waiting
     Waiting --> Listening: wake word or tap
     Listening --> Waiting: 6 s with no speech
-    Listening --> Thinking: 1.2 to 2.5 s of quiet
+    Listening --> Thinking: 1.5 to 2.5 s of quiet
     Thinking --> Thinking: run a function
     Thinking --> Speaking: first audio arrives
     Speaking --> Waiting: answer is a statement
@@ -99,12 +99,13 @@ Audio is captured in 100 ms blocks at 24 kHz, 16-bit, mono. Each block has $N = 
 \text{RMS} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} x_i^2}
 ```
 
-A block louder than the threshold counts as speech. Four rules turn that into a clean recording:
+Loudness alone isn't enough: with room noise near the threshold, Nova once listened for the full 60 seconds after a short question. So a block counts as speech only if it's louder than the threshold, a small voice detection model ([Silero VAD](https://github.com/snakers4/silero-vad), run on the Pi) hears a voice in it, and it's at least 35% as loud as the rest of what you said. Five rules turn that into a clean recording:
 
 | Rule | Value | Why |
 | --- | --- | --- |
 | Speech needed to start | 300 ms in total | A click or cough doesn't count as a question |
-| Quiet needed to stop | 1.2 s, rising to 2.5 s after 5 s of speech | Quick questions stay quick, and long ones leave room to think |
+| Quiet needed to stop | 1.5 s, rising to 2.5 s after 4 s of speech | Quick questions stay quick, and long ones leave room to think |
+| Speech needed to carry on after a pause | 2 blocks out of 3 | One click doesn't restart the wait for quiet |
 | Steady noise needed to stop | 3 s | A fan louder than the threshold can't keep Nova listening |
 | Start of recording ignored | 400 ms | Skips Nova's own beep |
 
