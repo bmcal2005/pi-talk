@@ -50,7 +50,7 @@ You don't need exact phrases.
 
 | For | Try |
 | --- | --- |
-| Jokes | Tell it one. If it's funny, Nova laughs out loud and its eyes shake; if it's bad, you get an unimpressed look |
+| Jokes | Tell it one. If it's funny, Nova laughs out loud and its eyes shake; if it's bad, you get roasted |
 | Conversation | "What do you think about…", "Help me decide…", "Explain…" |
 | Weather | "Do I need a jacket?", "What's the weather in Seattle this weekend?" (3 days at most) |
 | Time | "What time is it?", "What day is it?" |
@@ -59,7 +59,7 @@ You don't need exact phrases.
 | Alarms | "Wake me up at 7 every day", "Set a 10 minute pizza timer", "Cancel my 7 o'clock alarm" |
 | Stocks | "How are my stocks doing?", "Any news on Apple?", "Add Nvidia to my watchlist" |
 | Memory | "Remember that I'm allergic to peanuts", "Forget what I said about peanuts" |
-| Talking style | "What have you noticed about how I talk?", "Be less sarcastic", "Stop talking like me", "Start over on how I talk" |
+| Talking style | "What have you noticed about how I talk?", "Roast me less", "Stop swearing", "Stop talking like me", "Start over on how I talk" |
 | Music | "Play Blinding Lights", "Next song", "Turn it down", "What song is this?" |
 | Hatch light | "Turn on my reading light", "Make it dimmer", "Make it red" |
 | Claude Code | "Ask Claude to add a license to my website repo", "What did Claude do?" |
@@ -67,7 +67,7 @@ You don't need exact phrases.
 Some details:
 
 - **Memory:** Nova also saves lasting facts and opinions you mention without being asked. It keeps the newest 150. It also keeps your last 20 exchanges, so it can pick up where you left off after a restart. Say "forget everything" to erase it all.
-- **Talking style:** Nova picks up your slang, humor and how short you like things. It starts after about 6 exchanges and updates every 15 after that. It matches your style, not your opinions, so it still tells you when you're wrong. For a head start, put messages you've sent in a file in `data/`, one per line, and run `python style.py data/my_texts.txt`. `python style.py` alone shows what it has picked up.
+- **Talking style:** Nova picks up your slang, humor and how short you like things. It starts after about 3 exchanges and updates every 6 after that. It also notes which of its lines you liked and which fell flat. It matches your style, not your opinions, so it still tells you when you're wrong. For a head start, put messages you've sent in a file in `data/`, one per line, and run `python style.py data/my_texts.txt`. `python style.py` alone shows what it has picked up and whether learning is working.
 - **Alarms** repeat daily or ring once, and there can be only one at any given time of day. They need the full app running, because the screen is what rings.
 - **Music** keeps going with similar songs after the one you asked for, and gets quieter while Nova listens and talks.
 - **Claude Code:** Nova reads the job back and waits for you to say yes before starting. One job runs at a time, and it stops after 15 minutes if it isn't done. Unless you [changed the setting](configuration.md#claude-code), the result goes straight to the repo's main branch.

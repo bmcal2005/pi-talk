@@ -22,8 +22,8 @@ import apps
 load_dotenv()
 
 STYLE_MODEL = os.getenv("NOVA_STYLE_MODEL", "gpt-5.4-mini")
-FIRST_LESSON = 6      # exchanges needed before the first list
-NEXT_LESSON = 15      # new exchanges needed before each update
+FIRST_LESSON = 3      # exchanges needed before the first list
+NEXT_LESSON = 6       # new exchanges needed before each update
 RETRY_SECONDS = 600   # wait this long after a failed update
 MAX_IMPORT = 200      # lines read from a file of your own texts
 
@@ -35,11 +35,14 @@ Each note is one short instruction the assistant can act on, about one of these:
 - their humor: dry, silly, teasing, exaggerated, what they joke about, what makes them laugh
 - length and rhythm: short or long, blunt or roundabout, how formal
 - how they react when they agree, disagree, or are annoyed
+- what works on them: which of the assistant's lines made them laugh or play along, and which ones fell flat or got
+  a complaint ("you sound like a bot"). Say what to do more or less of.
 
 Rules:
-- Only judge the person's own words. The assistant's lines are there for context; never learn from them.
+- Slang and habits must come from the person's own words. The assistant's lines only show what they reacted to.
 - Keep current notes that still fit, sharpen them with new evidence, and drop ones the samples contradict.
-- Don't guess. One plain request says nothing about style, so with little evidence return few notes or none.
+- Pick up on small things early, like a new friend would, and correct them later. But don't invent: plain requests
+  like "what time is it" say nothing about style, so if that's all there is, return the current notes unchanged.
 - Speech is written down automatically. Ignore odd spellings, misheard words, and song lyrics or TV in the background.
 - Write style only. No names, places, health, plans or other facts about their life, and no slurs.
 - Don't write that the assistant should agree with them or flatter them.
@@ -54,6 +57,7 @@ SCHEMA = {
 
 _learning = threading.Lock()   # one update at a time
 _retry_at = 0.0
+_wait_for = 0          # after a try that found nothing, wait until this many exchanges are saved up
 
 
 def ask_model(traits: list[str], samples: str) -> list[str]:
@@ -70,19 +74,25 @@ def ask_model(traits: list[str], samples: str) -> list[str]:
 
 def learn() -> None:
     """Update the notes if there's enough new chat to learn from."""
-    global _retry_at
+    global _retry_at, _wait_for
     if time.monotonic() < _retry_at or not _learning.acquire(blocking=False):
         return
     try:
         before = apps.style()
         new = before["to_learn"]
-        if not before["on"] or len(new) < (NEXT_LESSON if before["traits"] else FIRST_LESSON):
+        if not before["on"] or len(new) < max(_wait_for, NEXT_LESSON if before["traits"] else FIRST_LESSON):
             return
         samples = "\n".join(f"Person: {t['user']}\nAssistant: {t['nova']}" for t in new)
-        if apps.save_traits(ask_model(before["traits"], samples), before):
+        notes = ask_model(before["traits"], samples)
+        if not notes and not before["traits"] and len(new) < apps.MAX_TO_LEARN:
+            _wait_for = len(new) + FIRST_LESSON   # nothing to go on yet: keep this chat and look again with more
+            print("[Nova hasn't noticed anything about how you talk yet]")
+            return
+        _wait_for = 0
+        if apps.save_traits(notes, before):
             print("[Nova updated its notes on how you talk]")
     except Exception as err:   # Nova works fine without this, so never let it break a chat
-        print(f"[Couldn't update your talking style: {type(err).__name__}. Will try again later.]")
+        print(f"[Couldn't update your talking style: {type(err).__name__}: {err}. Will try again later.]")
         _retry_at = time.monotonic() + RETRY_SECONDS
     finally:
         _learning.release()
@@ -108,6 +118,12 @@ def main() -> None:
     s = apps.style()
     print("Learning is " + ("on." if s["on"] else "off."))
     print("\n".join(f"- {t}" for t in s["traits"]) or "Nova hasn't picked up anything yet.")
+    need = NEXT_LESSON if s["traits"] else FIRST_LESSON
+    print(f"Exchanges waiting to be learned from: {len(s['to_learn'])} (it learns at {need}).")
+    chat = apps.recent_chat()
+    if chat and not any(t["user"] for t in chat):
+        print("Problem: Nova isn't getting the text of what you say, so it can't learn. "
+              "Look for 'No transcripts' in ./nova.sh log.")
 
 
 if __name__ == "__main__":
