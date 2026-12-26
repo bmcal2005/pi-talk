@@ -37,7 +37,8 @@ TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking th
 # After Nova answers, it keeps listening this long for a follow-up question (0 turns it off)
 FOLLOW_UP_MS = int(float(os.getenv("NOVA_FOLLOW_UP_SECONDS", "0")) * 1000)   # off: say the wake word every time
 
-# When Nova's answer ends with a question, it waits this long for your reply without the wake word (0 turns it off)
+# When it's your turn to talk (Nova asked something or said "go ahead"), it waits this long for you to start,
+# without the wake word (0 turns it off)
 REPLY_MS = int(float(os.getenv("NOVA_REPLY_SECONDS", "8")) * 1000)
 
 # NOVA_WAKE_MODEL is either a built-in name (hey_jarvis, alexa, hey_mycroft)
@@ -151,14 +152,14 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                             print("Didn't hear a question.")
                             await asyncio.to_thread(beep, 440)
                             continue
-                    # Keep the conversation going: if Nova asked something, listen for the reply without
+                    # Keep the conversation going: if it's your turn to talk, listen for the reply without
                     # needing the wake word again. Other answers end here, unless FOLLOW_UP_MS is set.
                     asked_at = None   # when Nova last asked to confirm a Claude job
                     while audio:
                         print("Thinking...")
                         state("thinking")
-                        said = await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
-                                              on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
+                        said, heard = await ask_nova(conn, audio, on_speaking=lambda: state("speaking"), on_text=on_text,
+                                                     on_tool=lambda name: state("thinking", TOOL_WORDS.get(name, "")))
                         if claude_code.awaiting_confirmation() and claude_code.pending["at"] != asked_at:
                             # Nova just asked "should I go ahead?": hear the answer without the wake word
                             asked_at = claude_code.pending["at"]
@@ -170,7 +171,7 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                                 claude_code.pending.update(task=None, at=0.0)
                             continue
                         claude_code.pending.update(task=None, at=0.0)   # said no: forget the job
-                        asked = REPLY_MS > 0 and replies.expects_reply(said)
+                        asked = REPLY_MS > 0 and replies.expects_reply(said, heard)
                         wait_ms = max(REPLY_MS, FOLLOW_UP_MS) if asked else FOLLOW_UP_MS
                         if wait_ms <= 0:
                             break

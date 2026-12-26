@@ -8,7 +8,7 @@
 
 You get about 6 seconds to start talking, and up to a minute per question. You can't interrupt an answer yet.
 
-**Replying to Nova.** If Nova's answer ends with a question, you'll hear a short, high blip. Just answer; you have 8 seconds to start, and you don't need the wake word. After any other answer, say "hey Jarvis" again.
+**Replying to Nova.** If Nova asks you something, says "go ahead", or agrees to hear your joke or story, you'll hear a short, high blip. Just answer; you have 8 seconds to start, and you don't need the wake word. After any other answer, say "hey Jarvis" again.
 
 ### Sounds
 
