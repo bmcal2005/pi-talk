@@ -569,8 +569,7 @@ class AlarmPage(AppPage):
             t = getattr(row, "timer", None)
             if t:
                 left = max(0, int(t["ends_at"] - now))
-                clock = f"{left // 3600}:{left // 60 % 60:02d}:{left % 60:02d}" if left >= 3600 else f"{left // 60}:{left % 60:02d}"
-                row.label.text = f"[b]{clock}[/b]   [color=b8bccc]{t['label'] or 'timer'}[/color]"
+                row.label.text = f"[b]{apps.countdown_text(left)}[/b]   [color=b8bccc]{t['label'] or 'timer'}[/color]"
         if any(getattr(r, "timer", None) and r.timer["ends_at"] <= now for r in self.rows):
             Clock.schedule_once(lambda dt: self.reload(), 1.5)
 

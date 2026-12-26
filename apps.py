@@ -277,6 +277,18 @@ def list_alarms() -> dict:
     }
 
 
+def next_timer() -> dict | None:
+    """The running timer that ends soonest, for the countdown on Nova's face."""
+    running = [t for t in _alarms()["timers"] if t["ends_at"] > time.time()]
+    return min(running, key=lambda t: t["ends_at"]) if running else None
+
+
+def countdown_text(seconds: int) -> str:
+    """90 -> '1:30', 3700 -> '1:01:40'"""
+    h, m, s = seconds // 3600, seconds // 60 % 60, seconds % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
 def delete_alarm(which: str = "") -> dict:
     """Delete alarms or timers by id, time ('7:00', '7am') or label. 'all' clears everything."""
     which = which.strip().lower()

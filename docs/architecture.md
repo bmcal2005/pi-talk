@@ -7,6 +7,7 @@ flowchart TB
     subgraph pi["Raspberry Pi"]
         sh["nova.sh<br>starts and restarts the app"] --> app["nova_app.py<br>home screen"]
         app --- screens["screens.py<br>app pages"]
+        app --- face["face.py<br>Nova's face"]
         app <-->|"status, text, taps"| nova["nova.py<br>wake word and main loop"]
         nova --> talk["talk.py<br>record, send, play"]
         nova --> replies["replies.py<br>is this a real reply?"]
@@ -48,6 +49,7 @@ The mic sits near the speakers, so anything recorded without the wake word is su
 | --- | --- |
 | `nova.sh` | Start, stop, logs and start-on-boot. Allows only one copy at a time |
 | `nova_app.py` | The Kivy app: home screen, ring, music bar, notifications, and the once-a-second alarm check |
+| `face.py` | Nova's face: the eyes, how they move, and picking an expression for each answer |
 | `screens.py` | The Weather, Stocks, Alarm and To-do pages, and the ringing screen |
 | `nova.py` | The main loop: wake word, listening and replies. Runs without a screen too |
 | `talk.py` | Recording, playback, the OpenAI connection and Nova's personality (`INSTRUCTIONS`) |
