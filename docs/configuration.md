@@ -42,7 +42,8 @@ Only `OPENAI_API_KEY` is required. Most people also need to set `NOVA_CITY`, `NO
 | --- | --- | --- |
 | `NOVA_CITY` | set in `tools.py` | Your town, like `Austin, Texas`. Used for weather and local searches |
 | `NOVA_FULLSCREEN` | `1` | `0` runs the app in a window, for testing on another computer |
-| `NOVA_FACE_SECONDS` | `20` | Show Nova's face after this many seconds without a touch. `0` turns the face off |
+| `NOVA_FACE` | `1` | Show Nova's face while you talk to it. `0` turns the face off |
+| `NOVA_FACE_SECONDS` | `0` | Also show the face after this many seconds without a touch. `0` means only while you talk |
 | `NOVA_ROTATION` | `270` | Turns the picture clockwise to match how the screen is mounted: `0`, `90`, `180` or `270`. Touch turns with it. In a window the default is `0` |
 
 ## Music

@@ -33,11 +33,16 @@ Blue is listening, orange is thinking or looking something up, and green is talk
   <img src="images/faces.png" width="760" alt="Twelve faces made of two blue eyes on a black screen, including happy, sad, smug, annoyed, surprised, heart eyes and dizzy spirals">
 </p>
 
-When you're not using the screen, it shows Nova's face: two eyes, with the time underneath. They blink, glance around, and look straight at you while you talk. While Nova answers, its expression matches what it's saying. There's no camera, so Nova can't actually see you.
+Say "hey Jarvis" and Nova's face appears: two eyes that blink and look straight at you while you talk. While Nova answers, its expression matches what it's saying. A few seconds after you're done, the home screen comes back. There's no camera, so Nova can't actually see you.
 
-- **Tap** the face to get to your apps. It comes back 20 seconds after your last touch, or as soon as you talk to Nova.
+<p align="center">
+  <img src="images/timer-face.png" width="480" alt="Two screens with small blue eyes above a study timer, with a blue ring that is full at 44:56 and shorter at 28:13">
+</p>
+
+- **Timers:** say "set a 45 minute study timer" and the face stays up until it ends, with the time left and a ring that shrinks. Tap it to use the home screen; the face comes back 20 seconds after your last touch.
+- **Tap** the face to go back to the home screen early.
 - **Stroke** it to make it happy. **Scribble** on it to make it dizzy.
-- Between 11 pm and 7 am it gets sleepy when nothing is going on, and it bobs along while music plays.
+- **Want it up all the time?** Set `NOVA_FACE_SECONDS=20` in `.env` and it also appears after 20 seconds without a touch, with the time underneath. It glances around, bobs along to music, and gets sleepy between 11 pm and 7 am. `NOVA_FACE=0` turns the face off.
 
 ## Things to say
 
@@ -72,7 +77,7 @@ Tap a circle to open an app and the X to close it.
 
 | Screen | What you can do |
 | --- | --- |
-| Face | Tap it to open the home screen |
+| Face | Tap it to go back to the home screen |
 | Home | Tap the clock to talk to Nova |
 | Weather | See today and a 3-day forecast |
 | Stocks | Tap a stock for its price range and headlines. `<` and `>` change pages |
@@ -85,4 +90,4 @@ A ringing alarm fills the screen. Tap STOP, or it stops by itself after 2 minute
   <img src="images/music-and-notifications.png" width="560" alt="Two home screens: one with a song name and playback buttons at the top, one with a green notification about a finished Claude Code job">
 </p>
 
-While music plays, tap the face and the top of the home screen shows the song with previous, pause, next and stop buttons. When a Claude Code job finishes, a green message appears for a minute. Tap it to close it sooner.
+While music plays, the top of the home screen shows the song with previous, pause, next and stop buttons. When a Claude Code job finishes, a green message appears for a minute. Tap it to close it sooner.

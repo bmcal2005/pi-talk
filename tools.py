@@ -188,7 +188,8 @@ TOOLS += [
          "time_24h": {"type": "string", "description": "HH:MM, 24-hour."},
          "label": {"type": "string", "description": "Optional name, e.g. 'gym'."},
          "repeat": {"type": "string", "enum": ["once", "daily"]}}, "required": ["time_24h"]}},
-    {"type": "function", "name": "set_timer", "description": "Start a countdown timer.",
+    {"type": "function", "name": "set_timer", "description": "Start a countdown timer. Use this whenever the user gives a length of time, even if "
+     "they call it an alarm ('set an alarm for 25 minutes', 'study timer'). Your face shows the time left.",
      "parameters": {"type": "object", "properties": {
          "minutes": {"type": "number"}, "seconds": {"type": "number"},
          "label": {"type": "string", "description": "Optional name, e.g. 'pizza'."}}}},

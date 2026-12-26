@@ -1,10 +1,11 @@
 """Nova's face: two glowing eyes on a black screen that blink, glance around and show how it feels.
 
-The face covers the home screen while nobody is using it, and comes back whenever you talk to Nova.
+The face covers the home screen while you talk to Nova, then goes away again. While a timer runs it
+stays up, with the time left and a ring that shrinks.
 It has no camera, so it can't see you. It spends most of its time looking straight ahead, and always
 does while you talk, so it feels like it's watching you.
 
-Tap the face to get to your apps. Stroke it and it's happy; scribble on it and it gets dizzy.
+Tap the face to get back to the home screen. Stroke it and it's happy; scribble on it and it gets dizzy.
 """
 import json
 import math
@@ -17,15 +18,21 @@ from kivy.graphics import Color, Ellipse, Line, Mesh, Quad, Rectangle, RoundedRe
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
-# Go back to the face after this many seconds without a touch (0 turns the face off)
-FACE_SECONDS = float(os.getenv("NOVA_FACE_SECONDS", "20"))
+from apps import countdown_text
+
+FACE_ON = os.getenv("NOVA_FACE", "1") == "1"
+# Also show the face after this many seconds without a touch, like a screensaver (0 = only while you talk to Nova)
+FACE_SECONDS = float(os.getenv("NOVA_FACE_SECONDS", "0"))
+TIMER_BACK_SECONDS = 20   # while a timer runs, tapping the face away hides it this long
 EMOTION_MODEL = os.getenv("NOVA_EMOTION_MODEL", "gpt-5.4-mini")
 
 EYE = (0.15, 0.78, 1.0)       # eye color
 BLACK = (0, 0, 0, 1)
 SPACING = 0.24                # centre of the face to the centre of each eye. All sizes are in screen radii.
 EYES_Y = 0.10
-HOLD_SECONDS = 5              # keep an emotion this long after Nova stops talking
+TIMER_EYES = (0.55, 0.38)     # while a timer runs: how big the eyes are, and how high up
+TALKING = ("listening", "thinking", "speaking")
+HOLD_SECONDS = 4              # keep an emotion, and the face, this long after Nova stops talking
 PET_DISTANCE = 0.5            # a stroke this long counts as petting
 DIZZY_DISTANCE = 7            # and this long without letting go makes Nova dizzy
 SLEEPY_AFTER = 5 * 60         # at night, get sleepy after this long with nothing going on
@@ -186,6 +193,9 @@ class Face(Widget):
         self.on_tap = on_tap
         self.state = "loading"
         self.emotion, self.emotion_until = "neutral", 0.0
+        self.timer = None                # the running timer (see apps.next_timer)
+        self.timer_shown = None
+        self.zoom, self.eyes_y = 1.0, EYES_Y
         self.bopping = False             # music is playing
         self.look = [0.0, 0.0]           # where the eyes point now, moving towards gaze
         self.gaze = (0.0, 0.0)
@@ -200,6 +210,13 @@ class Face(Widget):
         self.caption = Label(color=(0.62, 0.72, 0.80, 1), halign="center", valign="top", size_hint=(None, None))
         self.caption.bind(size=lambda w, s: setattr(w, "text_size", s))
         self.add_widget(self.caption)
+        with self.canvas:
+            self.track_color = Color(*EYE, 0)
+            self.track = Line(width=10)
+            self.ring_color = Color(*EYE, 0)
+            self.ring = Line(width=10, cap="round")
+        self.digits = Label(font_name="Pixel", color=(1, 1, 1, 1), size_hint=(None, None))
+        self.add_widget(self.digits)
         self.bind(pos=self.arrange, size=self.arrange)
 
     def arrange(self, *_):
@@ -207,6 +224,10 @@ class Face(Widget):
         self.back.pos, self.back.size = self.pos, self.size
         self.caption.size = (1.25 * r, 0.34 * r)
         self.caption.center = (self.center_x, self.center_y - 0.55 * r)
+        self.digits.font_size = r * 0.2
+        self.digits.center = (self.center_x, self.center_y - 0.08 * r)
+        self.track.circle = (self.center_x, self.center_y, r * 0.93)
+        self.timer_shown = None   # draw the ring again at the new size
 
     def say(self, text, big=False):
         """Put text under the eyes. big is for the time."""
@@ -226,6 +247,11 @@ class Face(Widget):
             self.blink_at = now          # people blink when their attention shifts
         self.state, self.last_busy = state, now
 
+    def finished(self) -> bool:
+        """True once the conversation, or a stroke, has been over for a moment."""
+        return (self.state not in TALKING and not self.finger and not self.timer
+                and time.time() - self.last_busy > HOLD_SECONDS)
+
     def feel(self, emotion, seconds=HOLD_SECONDS):
         self.emotion, self.emotion_until = emotion, time.time() + seconds
         self.last_busy = time.time()
@@ -236,7 +262,7 @@ class Face(Widget):
             return self.emotion
         if self.state in STATE_FACES:
             return STATE_FACES[self.state]
-        if self.state == "idle" and is_night(time.localtime(now).tm_hour) and now - self.last_busy > SLEEPY_AFTER:
+        if self.state == "idle" and not self.timer and is_night(time.localtime(now).tm_hour) and now - self.last_busy > SLEEPY_AFTER:
             return "sleepy"
         return "neutral"
 
@@ -269,6 +295,19 @@ class Face(Widget):
         part = (now - self.blink_at) / 0.2
         return abs(2 * part - 1) if 0 <= part <= 1 else 1.0
 
+    def show_timer(self, now) -> bool:
+        """Show the time left, unless you're talking to Nova. Returns whether it's showing."""
+        showing = bool(self.timer) and self.state not in TALKING
+        left = max(0, math.ceil(self.timer["ends_at"] - now)) if showing else None
+        if left != self.timer_shown:      # only redraw when the number changes
+            self.timer_shown = left
+            self.digits.text = countdown_text(left) if showing else ""
+            self.track_color.a, self.ring_color.a = (0.18, 1) if showing else (0, 0)
+            if showing:
+                part = min(1, left / max(1, self.timer["seconds"]))
+                self.ring.circle = (*self.track.circle[:3], 0, 360 * part)
+        return showing
+
     def animate(self, dt):
         now = time.time()
         r = min(self.width, self.height) / 2
@@ -277,6 +316,9 @@ class Face(Widget):
         quick = 1 - math.exp(-dt * 14)   # move a share of the way each frame, whatever the frame rate
         for i in (0, 1):
             self.look[i] += (self.gaze[i] - self.look[i]) * quick
+        zoom, eyes_y = TIMER_EYES if self.show_timer(now) else (1.0, EYES_Y)
+        self.zoom += (zoom - self.zoom) * quick
+        self.eyes_y += (eyes_y - self.eyes_y) * quick
         look_x, look_y = self.look
         look_y += 0.008 * math.sin(now * 1.7)   # breathing
 
@@ -295,9 +337,9 @@ class Face(Widget):
                 eye.shape[i] += (goal - eye.shape[i]) * quick
             # the eye on the side Nova looks towards gets a bit bigger, as if the head turned
             scale = 1 + 0.45 * look_x * eye.side
-            x = self.center_x + (eye.side * SPACING + look_x) * r
-            y = self.center_y + (EYES_Y + look_y) * r
-            eye.draw(x, y, r, scale, opening * stretch, face, now)
+            x = self.center_x + (eye.side * SPACING + look_x) * r * self.zoom
+            y = self.center_y + (self.eyes_y + look_y * self.zoom) * r
+            eye.draw(x, y, r, scale * self.zoom, opening * stretch, face, now)
 
     # ---- touch: tap for the apps, stroke to pet, scribble for dizzy ----
     def on_touch_down(self, touch):
@@ -328,6 +370,7 @@ class Face(Widget):
             return True
         touch.ungrab(self)
         self.finger = None
+        self.last_busy = time.time()
         self.next_glance = time.time() + 2
         if self.stroke <= 0.1:
             self.on_tap()

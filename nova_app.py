@@ -4,7 +4,7 @@
 Shows the clock, the weather and four app circles over the circuit-board background.
 A ring around the edge glows while Nova listens (blue), thinks (orange) and talks (green).
 Tap the clock to talk to Nova without the wake word.
-When nobody is using the screen, Nova's face covers it (see face.py). Tap the face to get back here.
+While you talk to Nova or a timer runs, its face covers the home screen (see face.py). Tap the face to get back here.
 
 Run it:   python nova_app.py
 Quit:     Ctrl+C in the terminal (or Esc on a keyboard)
@@ -158,7 +158,7 @@ class Home(FloatLayout):
                         on_release=lambda *_: self.hide_toast())
         self.toast_event = None
 
-        # Nova's face: covers the home screen when nobody is using it
+        # Nova's face: covers the home screen while you talk to Nova
         self.face = face.Face(on_tap=self.hide_face, size_hint=(None, None))
         self.last_touch = time.monotonic()
         self.emotion_picked = False   # chosen once per reply
@@ -171,7 +171,6 @@ class Home(FloatLayout):
         Clock.schedule_interval(lambda dt: self.refresh_weather(), 15 * 60)
         Clock.schedule_interval(self.check_alarms, 1)
         self.tick(0)
-        self.show_face()
 
     # ---- layout: everything is placed relative to the round screen's centre and radius ----
     def layout(self, *_):
@@ -215,16 +214,21 @@ class Home(FloatLayout):
         self.clock.text = time.strftime("%I:%M %p").lstrip("0")
         self.show_music()
         self.face.bopping = self.music_shown and self.music_buttons["pause"].text == "||"
+        self.face.timer = apps.next_timer()
         self.update_caption()
-        if time.monotonic() - self.last_touch > face.FACE_SECONDS:
-            self.show_face()
+        wait = face.TIMER_BACK_SECONDS if self.face.timer else face.FACE_SECONDS
+        if wait > 0:
+            if time.monotonic() - self.last_touch > wait:
+                self.show_face()
+        elif self.face.parent and self.face.finished():
+            self.hide_face()
         while claude_code.notifications:
             self.show_toast(**claude_code.notifications.pop(0))
 
     # ---- Nova's face ----
     def show_face(self):
         """Cover the home screen with the face, unless an app page is open."""
-        if face.FACE_SECONDS <= 0 or self.face.parent:
+        if not face.FACE_ON or self.face.parent:
             return
         if any(isinstance(w, screens.AppPage) for w in self.children):
             return
@@ -240,9 +244,13 @@ class Home(FloatLayout):
         return super().on_touch_down(touch)
 
     def update_caption(self):
-        """Under the eyes: the time while Nova waits, otherwise what it's doing or saying."""
-        idle = self.state == "idle"
-        self.face.say(self.clock.text if idle else self.status.text, big=idle)
+        """Under the eyes: the time (or the timer's name) while Nova waits, otherwise what it's doing or saying."""
+        if self.state != "idle":
+            self.face.say(self.status.text)
+        elif self.face.timer:
+            self.face.say(self.face.timer["label"])
+        else:
+            self.face.say(self.clock.text, big=True)
 
     def pick_emotion(self, *_):
         """Match the face to what Nova is saying. Runs in the background, so the voice never waits for it."""
