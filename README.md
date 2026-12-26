@@ -31,7 +31,7 @@ Most people who want a desk assistant buy an Alexa or a Google Home. I wanted to
 - **Live information:** weather, web search, stock prices and stock headlines.
 - **Apps:** alarms, timers, a to-do list and a watchlist, by voice or by touch.
 - **Long-term memory:** facts you tell it carry over to later conversations.
-- **Your sense of humor:** it learns how you talk and matches it, but still tells you when you're wrong.
+- **Your sense of humor:** it learns how you talk, roasts you like a friend, and still tells you when you're wrong.
 - **Control:** YouTube Music, a Hatch bedside light, and coding jobs on GitHub repos through Claude Code.
 
 <p align="center">

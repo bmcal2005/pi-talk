@@ -9,7 +9,7 @@ Only `OPENAI_API_KEY` is required. Most people also need to set `NOVA_CITY`, `NO
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `OPENAI_API_KEY` | none | Your API key |
-| `NOVA_MODEL` | `gpt-realtime-2.1-mini` | The voice model |
+| `NOVA_MODEL` | `gpt-realtime-2.1-mini` | The voice model. `gpt-realtime-2.1` is the bigger one; its audio costs about 3 times as much |
 | `NOVA_VOICE` | `marin` | Nova's voice |
 | `NOVA_SEARCH_MODEL` | `gpt-5.4-mini` | The model used for web searches |
 | `NOVA_STYLE_MODEL` | `gpt-5.4-mini` | The model that learns how you talk |
