@@ -29,7 +29,7 @@ flowchart TB
 3. **Send.** The recording goes to OpenAI over a connection that stays open. One model does the listening, thinking and speaking, so there are no separate speech-to-text and text-to-speech steps.
 4. **Use tools.** If the model needs something, such as the weather, it names a function and its inputs. `run_tool` in `tools.py` runs it on the Pi and sends back the result. This can repeat.
 5. **Speak.** Audio plays as it arrives, and the words appear on the screen.
-6. **Continue or stop.** If the answer ends with a question mark, Nova listens for a reply. Otherwise it goes back to step 1.
+6. **Continue or stop.** If the answer ends with a question or an invitation ("go ahead"), or you said there was more to come ("want to hear a joke?"), Nova listens for a reply. Otherwise it goes back to step 1.
 
 ### Avoiding talking to itself
 

@@ -16,6 +16,7 @@ import os
 import subprocess
 import sys
 import time
+from typing import NamedTuple
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
@@ -95,7 +96,9 @@ There are two kinds of requests. Work out which one you just heard.
    actually said, and ask one question at a time. If they give short answers or change the subject, ease off.
 
 The microphone opens for the user's reply only when the last sentence you say is a question. So when you want
-a reply, or need a detail to finish a request, end on that question and say nothing after it. When you don't,
+a reply, or need a detail to finish a request, end on that question and say nothing after it. If the user offers
+you a joke, a story, a riddle or a question ("want to hear a joke?"), they're about to say more: accept with a short
+question like "Sure, what's the joke?", never just "okay". When you don't want a reply,
 or when they're wrapping up ("no thanks", "that's all", "never mind"), end without a question.
 
 The user lives in {city}. You have live tools: use get_weather for weather, get_time for the
@@ -206,8 +209,13 @@ class QuestionNotSent(ConnectionError):
     """The connection had already closed, so OpenAI never got the question. It's safe to ask again."""
 
 
-async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=None) -> str:
-    """Send one recording, then play Nova's spoken reply as it streams in. Returns the words Nova said last.
+class Answer(NamedTuple):
+    said: str    # the words Nova said last
+    heard: str   # what you said, or "" if OpenAI couldn't turn it into text
+
+
+async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=None) -> Answer:
+    """Send one recording, then play Nova's spoken reply as it streams in. Returns the words on both sides.
 
     on_speaking() is called when the first sound arrives; on_text(words) for each bit of the reply;
     on_tool(name) when Nova looks something up (weather, time, web search).
@@ -267,7 +275,7 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
                     transcripts_on = False
                 elif event.type == "error":
                     print(f"\n[OpenAI error] {event.error.message}")
-                    return ""
+                    return Answer("", heard or "")
                 elif event.type == "response.done":
                     break
             said = words.strip() or said   # a response that only calls tools has no words
@@ -280,7 +288,7 @@ async def ask_nova(conn, audio: bytes, on_speaking=None, on_text=None, on_tool=N
                             note_transcript(await conn.recv())
                 except (TimeoutError, websockets.exceptions.ConnectionClosed):
                     pass   # Nova already answered, so carry on without it
-                return said
+                return Answer(said, heard or "")
             # Nova asked for live info: fetch it, hand it back, and let Nova answer with it.
             for call in calls:
                 print(f"\n  [looking up {call.name} {call.arguments}]", flush=True)

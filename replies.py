@@ -15,9 +15,37 @@ CHECK_SECONDS = 5     # if the check takes longer than this, trust the recording
 RATE = 24000          # same as talk.py
 
 
-def expects_reply(said: str) -> bool:
-    """True when the last thing Nova said is a question."""
-    return said.rstrip(" \n\"'”’)*").endswith(("?", "？", "؟"))
+# Nova telling you to go on, without asking a question: "Sure, let's hear it."
+_GO_ON = re.compile(
+    r"\b(go ahead|go for it|go on|hit me|fire away|shoot|lay it on me|bring it on|try me|do your worst|"
+    r"let(s| us| me) (hear|have) (it|one|your|this|that)|tell me|im (listening|ready|all ears|curious)|all ears|"
+    r"ready when you are|your turn|you have my (full |undivided )?attention)\b")
+
+# You announcing that there's more to come: "Want to hear a joke?", "Can I ask you something?"
+_MORE_TO_COME = re.compile(
+    r"((?<!\bi )(?<!\bid )\b(want|wanna|like|ready) (to )?(hear|know) (a|an|another|my|something|this|about my)\b"
+    r"|\b(can|could|may|let|lemme|gonna|going to|want to|want|wanna)( i| me to| me)? (tell|ask|show) (you |u )?"
+    r"((a (quick )?|another )(joke|story|riddle|secret)\b|(something|a (quick )?question|another one)$)"
+    r"|\bi(ve)? (got|have) ((a|an|another) (\w+ )?(joke|story|riddle)\b|(a|another) (quick )?question( for you)?$|one for you$)"
+    r"|\bguess (what|who)$|\bknock knock$)")
+
+
+def expects_reply(said: str, heard: str = "") -> bool:
+    """True when it's your turn to talk.
+
+    That's when Nova's last sentence is a question or tells you to go on, or when you (heard) said
+    there's more to come, like offering a joke, and Nova gave a short answer such as "Okay."
+    """
+    if said.rstrip(" \n\"'”’)*").endswith(("?", "？", "؟")):
+        return True
+    sentences = [s for s in re.split(r"[.!…\n]+", said) if _words(s)]
+    if not sentences:
+        return False
+    last = _words(sentences[-1])
+    # "Tell me if you need anything" and long sentences are goodbyes or advice, not an invitation
+    if len(last) <= 10 and not {"if", "whenever"} & set(last) and _GO_ON.search(" ".join(last)):
+        return True
+    return len(_words(said)) <= 12 and bool(_MORE_TO_COME.search(" ".join(_words(heard))))
 
 
 def _words(text: str) -> list[str]:
