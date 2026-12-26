@@ -25,7 +25,7 @@ from openwakeword.model import Model
 import claude_code
 import music
 import replies
-from talk import (MIC, MODEL, SPEAKER, QuestionNotSent, ask_nova, set_volume, check_key, explain_error,
+from talk import (MIC, MODEL, SPEAKER, QuestionNotSent, VoiceDetector, ask_nova, set_volume, check_key, explain_error,
                   record_until_silence, setup_session)
 
 TOOL_WORDS = {"get_weather": "Checking the weather...", "get_time": "Checking the time...",
@@ -113,7 +113,8 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
 
     on_state(state, detail) gets: loading, connecting, idle, listening, thinking, speaking, reconnecting.
     on_text(words) gets Nova's reply as it is spoken.
-    trigger is a threading.Event: set it to wake Nova without the wake word (e.g. a tap on the screen).
+    trigger is a threading.Event: set it to wake Nova without the wake word (e.g. a tap on the screen),
+    or while it's listening to say you've finished.
     """
     def state(name, detail=""):
         if on_state:
@@ -124,6 +125,7 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
     state("loading")
     model, wake_name = await asyncio.to_thread(load_wake_model)
     wake_words = wake_name.replace("_", " ")
+    await asyncio.to_thread(VoiceDetector.load)   # now, so the first question doesn't wait for it
     client = AsyncOpenAI()
     unsent, unsent_at = b"", 0.0   # a question OpenAI never got because the connection had closed
 
@@ -147,7 +149,7 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                         await asyncio.to_thread(beep)
                         print("Listening...")
                         state("listening")
-                        audio = await asyncio.to_thread(record_until_silence, 400)  # skip the beep
+                        audio = await asyncio.to_thread(record_until_silence, 400, stop=trigger)  # skip the beep
                         if not audio:
                             print("Didn't hear a question.")
                             await asyncio.to_thread(beep, 440)
@@ -166,7 +168,7 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                             await asyncio.to_thread(beep, 1320, 0.08)
                             print("Waiting for yes or no...")
                             state("listening")
-                            audio = await asyncio.to_thread(record_until_silence, 200, 8000)
+                            audio = await asyncio.to_thread(record_until_silence, 200, 8000, stop=trigger)
                             if not audio:
                                 claude_code.pending.update(task=None, at=0.0)
                             continue
@@ -178,7 +180,7 @@ async def run(on_state=None, on_text=None, trigger=None) -> None:
                         await asyncio.to_thread(beep, 1320, 0.08)  # short high blip = still listening
                         print(f"Your turn. (listening for {wait_ms // 1000} s)")
                         state("listening", "Your turn...")
-                        audio = await asyncio.to_thread(record_until_silence, 400, wait_ms)
+                        audio = await asyncio.to_thread(record_until_silence, 400, wait_ms, stop=trigger)
                         if audio:
                             state("thinking")
                             if not await replies.is_real_reply(client, audio, said):

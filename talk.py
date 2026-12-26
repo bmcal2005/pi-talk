@@ -53,13 +53,16 @@ def set_volume(pcm: bytes, volume: float = None) -> bytes:
 RATE = 24000          # the realtime API wants 24 kHz, 16-bit, mono audio
 CHUNK_MS = 100
 CHUNK_BYTES = RATE * 2 * CHUNK_MS // 1000
-SILENCE_MS = 1200     # a short question ends after this much quiet
+SILENCE_MS = 1500     # a short question ends after this much quiet
 # The longer you've been talking, the longer you can pause to think, up to this much
 LONG_SILENCE_MS = max(SILENCE_MS, int(float(os.getenv("NOVA_PAUSE_SECONDS", "2.5")) * 1000))
-SHORT_TALK_MS, LONG_TALK_MS = 2000, 5000  # the pause allowed grows between these amounts of talking
+SHORT_TALK_MS, LONG_TALK_MS = 1000, 4000  # the pause allowed grows between these amounts of talking
 MAX_RECORD_MS = int(float(os.getenv("NOVA_MAX_TALK_SECONDS", "60")) * 1000)
 STEADY_MS = 3000      # sound this long with hardly any change in loudness is a fan or hum, not a voice
 STEADY_RATIO = 1.5    # "hardly any change" = the loudest part is under 1.5 times the quietest
+VOICE_SCORE = 0.1     # the voice detector's score, 0 to 1, that counts as a voice. Low, so it doesn't miss yours
+VOICE_GAIN = 20       # the detector needs louder audio than Nova's mic gives
+BACKGROUND_RATIO = 0.35  # sound this much quieter than your own voice is someone else, or a TV
 MIN_VOICE_MS = 300     # need this much loud audio before it counts as talking
 TRANSCRIPT_WAIT = 3     # seconds to wait for the text of what you said, once Nova has finished
 TRANSCRIPT_SETUP = "nova_transcription"  # labels that request, so an error about it can be told apart
@@ -150,6 +153,38 @@ def loudness(chunk: bytes) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
+class VoiceDetector:
+    """Tells a voice from other sounds, using the Silero model that comes with openWakeWord.
+
+    Loudness alone can't: music, typing or a chair can all be louder than the talking level.
+    """
+    model = None      # loaded once, then shared
+    broken = False    # couldn't load it, so go by loudness alone
+
+    @classmethod
+    def load(cls) -> None:
+        if cls.model is None and not cls.broken:
+            try:
+                from openwakeword.vad import VAD
+                cls.model = VAD()
+            except Exception as err:   # not installed, or nova.py hasn't downloaded the models yet
+                cls.broken = True
+                print(f"No voice detector ({type(err).__name__}), so going by loudness alone.")
+
+    def __init__(self):
+        self.load()
+        if self.model is not None:
+            self.model.reset_states()
+
+    def is_voice(self, chunk: bytes) -> bool:
+        if self.model is None:
+            return True
+        import numpy as np
+        from scipy.signal import resample_poly
+        sound = resample_poly(np.frombuffer(chunk, dtype=np.int16).astype(np.float32), 2, 3)  # 24 to 16 kHz
+        return self.model.predict(np.clip(sound * VOICE_GAIN, -32767, 32767), 400) > VOICE_SCORE
+
+
 def pause_allowed(voiced_ms: int) -> int:
     """How much quiet ends the recording: short for a quick question, longer once you've talked for a while."""
     grown = (voiced_ms - SHORT_TALK_MS) / (LONG_TALK_MS - SHORT_TALK_MS)
@@ -162,17 +197,22 @@ def only_steady_noise(levels: list[float]) -> bool:
     return len(recent) * CHUNK_MS >= STEADY_MS and max(recent) < STEADY_RATIO * min(recent)
 
 
-def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS) -> bytes:
+def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS, stop=None) -> bytes:
     """Record from the mic until the speaker goes quiet. Returns raw PCM, or b'' if nothing was heard.
 
     skip_ms ignores the start of the recording, so the wake-up beep isn't mistaken for your voice.
     wait_ms is how long to wait for you to start talking before giving up.
+    stop is a threading.Event: set it to finish right away, e.g. with a tap on the screen.
     """
+    detector = VoiceDetector()
+    if stop is not None:
+        stop.clear()
     rec = subprocess.Popen(
         ["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,  # hides the harmless "Interrupted system call" when we stop it
     )
+    voice_levels, recent = [], [False] * 3   # how loud your voice is, and whether the last 3 chunks were you
     chunks, levels, voiced_ms, quiet_ms, elapsed_ms = [], [], 0, 0, 0
     why = f"reached the {MAX_RECORD_MS // 1000} s limit"
     try:
@@ -187,9 +227,19 @@ def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS) -> 
             chunks.append(chunk)
             level = loudness(chunk)
             levels.append(level)
+            if stop is not None and stop.is_set():
+                why = "you tapped the screen"
+                break
             heard_voice = voiced_ms >= MIN_VOICE_MS
-            if level > SILENCE_RMS:
+            talking = detector.is_voice(chunk) and level > SILENCE_RMS   # the detector must hear every chunk
+            if talking and heard_voice:
+                yours = sorted(voice_levels)[len(voice_levels) * 8 // 10]
+                talking = level > BACKGROUND_RATIO * yours
+            recent = recent[1:] + [talking]
+            if talking:
+                voice_levels.append(level)
                 voiced_ms += CHUNK_MS
+            if talking and sum(recent) >= 2:   # one stray chunk is a click, not you carrying on
                 quiet_ms = 0
                 # Noise louder than SILENCE_RMS would otherwise keep Nova listening until the limit.
                 # Before you've said anything, leave you the usual time to start.
@@ -202,7 +252,7 @@ def record_until_silence(skip_ms: int = 0, wait_ms: int = WAIT_FOR_VOICE_MS) -> 
                 if quiet_ms >= pause_allowed(voiced_ms):
                     why = f"{quiet_ms / 1000:.1f} s of quiet"
                     break
-            elif elapsed_ms >= skip_ms + wait_ms:
+            elif not talking and elapsed_ms >= skip_ms + wait_ms:
                 why = "nobody started talking"
                 break
     finally:
