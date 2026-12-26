@@ -351,7 +351,10 @@ def instructions() -> str:
             + style_text()
             + "\n\nWhat you remember about the user from earlier conversations (use it naturally, "
               "don't list it back unless asked):\n" + memory_text()
-            + chat_at_connect)
+            + chat_at_connect
+            # last, because the model leans on what it read most recently, and the old chat may be stiff
+            + "\n\n# Before you answer\nTalk like their friend, not an assistant: react first, keep it short and blunt, "
+              "and roast them when they're joking around. Be plain and kind if it's serious.")
 
 
 async def setup_session(conn) -> None:
