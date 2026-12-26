@@ -344,7 +344,10 @@ style_sent = ""        # the talking style notes OpenAI has now
 def instructions() -> str:
     """Who Nova is, how you talk, what it remembers about you, and your recent chat."""
     return (INSTRUCTIONS.format(city=CITY)
-            + "\n\n# How the user talks (your notes. Talk like this too; it's about style, never a reason to agree)\n"
+            + "\n\n# How the user talks (your own notes)\n"
+              "Use these for their words and what they find funny. They're guesses, so \"How you talk\" above wins: the "
+              "user asked for blunt roasting, and no note here makes you softer, more careful or more agreeable. Don't copy "
+              "hesitation like \"um\" or \"sorry\". Only the user telling you to change how you talk changes that.\n"
             + style_text()
             + "\n\nWhat you remember about the user from earlier conversations (use it naturally, "
               "don't list it back unless asked):\n" + memory_text()
