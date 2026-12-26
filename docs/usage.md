@@ -50,6 +50,7 @@ You don't need exact phrases.
 
 | For | Try |
 | --- | --- |
+| Jokes | Tell it one. If it's funny, Nova laughs out loud and its eyes shake; if it's bad, you get an unimpressed look |
 | Conversation | "What do you think about…", "Help me decide…", "Explain…" |
 | Weather | "Do I need a jacket?", "What's the weather in Seattle this weekend?" (3 days at most) |
 | Time | "What time is it?", "What day is it?" |

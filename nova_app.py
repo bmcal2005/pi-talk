@@ -348,6 +348,9 @@ class Home(FloatLayout):
         # only the last bit fits between the circles
         self.status.text = self.reply if len(self.reply) <= 110 else "..." + self.reply[-107:].lstrip()
         self.update_caption()
+        if not self.emotion_picked and face.is_laugh(self.reply):   # laugh along right away
+            self.emotion_picked = True
+            self.face.feel("laughing")
         # the first full sentence is enough to pick an expression; a short reply is judged once it stops growing
         if len(self.reply) >= 25 and self.reply.rstrip().endswith((".", "!", "?")):
             self.pick_emotion()
